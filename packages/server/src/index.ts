@@ -55,10 +55,18 @@ function handleTogglePcMute() {
   exec('powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).SendKeys([char]173)"', () => {});
 }
 
+let lastFullscreenToggleTime = 0;
 function handleSendKeyF() {
   if (process.platform !== 'win32') return;
+  const now = Date.now();
+  if (now - lastFullscreenToggleTime < 800) {
+    server.log.info('Ignoring duplicate fullscreen toggle within 800ms');
+    return;
+  }
+  lastFullscreenToggleTime = now;
+
   const psCmd =
-    'powershell -NoProfile -Command "$w = New-Object -ComObject WScript.Shell; foreach ($t in @(\'Crunchyroll\', \'YouTube\', \'Netflix\', \'chrome\', \'brave\', \'msedge\', \'firefox\', \'opera\')) { if ($w.AppActivate($t)) { break } }; Start-Sleep -Milliseconds 40; $w.SendKeys(\'f\')"';
+    'powershell -NoProfile -Command "$w = New-Object -ComObject WScript.Shell; foreach ($t in @(\'Crunchyroll\', \'YouTube\', \'Netflix\', \'Prime Video\', \'Mercado Play\', \'chrome\', \'brave\', \'msedge\', \'firefox\', \'opera\')) { if ($w.AppActivate($t)) { break } }; Start-Sleep -Milliseconds 40; $w.SendKeys(\'f\')"';
   exec(psCmd, (err) => {
     if (err) server.log.warn({ err }, 'Error sending SendKeys f');
   });
@@ -370,9 +378,9 @@ export async function startServer(port: number = DEFAULT_PORT) {
                 handleTogglePcMute();
                 break;
               } else if (msg.action === 'toggleFullscreen') {
-                handleSendKeyF();
-                // Also forward to extension for web-side handling
+                // Forward to extension immediately so window focus happens without delay
                 broadcastToExtensions(msg);
+                handleSendKeyF();
                 break;
               }
 

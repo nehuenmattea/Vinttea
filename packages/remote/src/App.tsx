@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { useVintteaSocket } from './hooks/useVintteaSocket';
 import { useMediaSession } from './hooks/useMediaSession';
+import { useBatteryAlerts } from './hooks/useBatteryAlerts';
 import { SERVICE_CONFIGS, getAnimeTheme } from './types/theme';
 import { Header } from './components/Header';
 import { NowPlayingCard } from './components/NowPlayingCard';
@@ -10,16 +11,29 @@ import { PlaybackControls } from './components/PlaybackControls';
 import { AudioControls } from './components/AudioControls';
 import { ShutdownBanner, ShutdownModal } from './components/ShutdownModal';
 import { AnimeExplosion } from './components/AnimeExplosion';
+import { BatteryAlertBanner } from './components/BatteryAlertBanner';
+import { BatterySettingsModal } from './components/BatterySettingsModal';
 import { IconPower } from './icons';
 
 export function App() {
   const { serverConnected, extensionConnected, state, sendCommand } = useVintteaSocket();
   const [showShutdownModal, setShowShutdownModal] = useState(false);
+  const [showBatterySettings, setShowBatterySettings] = useState(false);
   const [showExplosion, setShowExplosion] = useState(false);
   const explosionTimerRef = useRef<number | null>(null);
 
-  // Hook for lockscreen & phone notification media controls (play/pause, next, prev only)
+  // Hook for lockscreen & phone notification media controls (play/pause, seek, next, prev)
   useMediaSession(state, sendCommand);
+
+  // Hook for PC & Phone battery alerts (deduplicated, configurable)
+  const {
+    settings: batterySettings,
+    updateSettings: updateBatterySettings,
+    activeToast: batteryToast,
+    dismissToast: dismissBatteryToast,
+    phoneBattery,
+    requestNotificationPermission,
+  } = useBatteryAlerts(state.battery);
 
   const currentService = SERVICE_CONFIGS[state.service || 'generic'] || SERVICE_CONFIGS.generic;
   const animeTheme = getAnimeTheme(state.title, state.series);
@@ -64,6 +78,13 @@ export function App() {
         paddingBottom: 48,
       }}
     >
+      {/* Floating Battery Alert Toast */}
+      <BatteryAlertBanner
+        toast={batteryToast}
+        onDismiss={dismissBatteryToast}
+        onOpenSettings={() => setShowBatterySettings(true)}
+      />
+
       {/* Top Navigation & Status Bar */}
       <Header
         currentService={currentService}
@@ -72,6 +93,8 @@ export function App() {
         serverConnected={serverConnected}
         extensionConnected={extensionConnected}
         battery={state.battery}
+        onOpenBatterySettings={() => setShowBatterySettings(true)}
+        batteryAlertsEnabled={batterySettings.enabled}
       />
 
       {/* Anime Explosion Particle Effect (Easter Egg) */}
@@ -161,6 +184,17 @@ export function App() {
         isOpen={showShutdownModal}
         onClose={() => setShowShutdownModal(false)}
         onConfirm={(seconds) => sendCommand('shutdownPC', seconds)}
+      />
+
+      {/* Modal for Battery Alert Configuration */}
+      <BatterySettingsModal
+        isOpen={showBatterySettings}
+        onClose={() => setShowBatterySettings(false)}
+        settings={batterySettings}
+        onUpdateSettings={updateBatterySettings}
+        pcBattery={state.battery}
+        phoneBattery={phoneBattery}
+        onRequestPermission={requestNotificationPermission}
       />
     </div>
   );

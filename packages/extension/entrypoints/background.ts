@@ -167,6 +167,8 @@ export default defineBackground(() => {
             chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
           }
         });
+        // Return without calling forwardCommandToTab to prevent duplicate double-toggle
+        return;
       }
       forwardCommandToTab(cmd.action, cmd.value);
     }

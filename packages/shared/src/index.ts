@@ -27,7 +27,7 @@ export interface PlayerState {
   pcMuted?: boolean;    // silenciado maestro en PC
   battery?: BatteryState; // Estado de batería de la PC si aplica
   fullscreen?: boolean;
-  service?: 'youtube' | 'youtubemusic' | 'netflix' | 'crunchyroll' | 'prime' | 'generic' | string;
+  service?: 'youtube' | 'youtubemusic' | 'netflix' | 'crunchyroll' | 'prime' | 'mercadoplay' | 'generic' | string;
   playbackRate?: number;
   thumbnail?: string;    // Portada / miniatura del video actual
   prevPreview?: EpisodePreview; // Info y miniatura del episodio anterior

@@ -3,6 +3,8 @@ import { NetflixAdapter } from './netflix';
 import { CrunchyrollAdapter } from './crunchyroll';
 import { YouTubeMusicAdapter } from './youtubeMusic';
 import { YouTubeAdapter } from './youtube';
+import { PrimeVideoAdapter } from './prime';
+import { MercadoPlayAdapter } from './mercadoplay';
 import { GenericAdapter } from './generic';
 
 const adapters: SiteAdapter[] = [
@@ -10,6 +12,8 @@ const adapters: SiteAdapter[] = [
   new CrunchyrollAdapter(),
   new YouTubeMusicAdapter(),
   new YouTubeAdapter(),
+  new PrimeVideoAdapter(),
+  new MercadoPlayAdapter(),
   new GenericAdapter(), // Generic fallback must be last
 ];
 

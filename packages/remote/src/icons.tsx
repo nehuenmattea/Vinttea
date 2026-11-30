@@ -34,18 +34,18 @@ export function IconRewind10({ size = 26, color = 'currentColor' }: { size?: num
       />
       {/* Arrow tip at top */}
       <polygon points="12.5,0.8 12.5,6.2 7.5,3.5" fill={color} />
-      {/* Pure vector digit 1 */}
+      {/* Centered vector digit 1 */}
       <path
-        d="M 8.8 11.2 L 10.4 9.8 L 10.4 15.2 M 8.5 15.2 L 12 15.2"
+        d="M 8.0 11.2 L 9.5 9.8 L 9.5 15.2 M 7.8 15.2 L 11.2 15.2"
         stroke={color}
         strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
       />
-      {/* Pure vector digit 0 */}
+      {/* Centered vector digit 0 */}
       <rect
-        x="13"
+        x="12.2"
         y="9.8"
         width="4.2"
         height="5.4"
@@ -76,18 +76,18 @@ export function IconForward10({ size = 26, color = 'currentColor' }: { size?: nu
       />
       {/* Arrow tip at top */}
       <polygon points="11.5,0.8 11.5,6.2 16.5,3.5" fill={color} />
-      {/* Pure vector digit 1 */}
+      {/* Centered vector digit 1 */}
       <path
-        d="M 8.8 11.2 L 10.4 9.8 L 10.4 15.2 M 8.5 15.2 L 12 15.2"
+        d="M 8.0 11.2 L 9.5 9.8 L 9.5 15.2 M 7.8 15.2 L 11.2 15.2"
         stroke={color}
         strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
       />
-      {/* Pure vector digit 0 */}
+      {/* Centered vector digit 0 */}
       <rect
-        x="13"
+        x="12.2"
         y="9.8"
         width="4.2"
         height="5.4"

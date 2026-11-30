@@ -97,7 +97,7 @@ export function Timeline({ position, duration, activeAccent, onSeek }: TimelineP
             whiteSpace: 'nowrap',
           }}
         >
-          {formatTime(displayTime)}
+          {formatTime(displayTime, duration)}
         </div>
       )}
 
@@ -163,7 +163,7 @@ export function Timeline({ position, duration, activeAccent, onSeek }: TimelineP
           marginTop: -2,
         }}
       >
-        <span>{formatTime(displayTime)}</span>
+        <span>{formatTime(displayTime, duration)}</span>
         <span style={{ fontSize: '0.72rem', color: '#9ca3af' }}>Toca o desliza para ir al minuto</span>
         <span>{formatTime(duration)}</span>
       </div>

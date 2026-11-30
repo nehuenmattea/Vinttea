@@ -1,8 +1,15 @@
-export function formatTime(secs: number): string {
-  if (!secs || isNaN(secs)) return '0:00';
-  const m = Math.floor(secs / 60);
-  const s = Math.floor(secs % 60);
-  return `${m}:${s < 10 ? '0' : ''}${s}`;
+export function formatTime(secs: number, referenceDuration?: number): string {
+  if (!secs || isNaN(secs) || secs < 0) secs = 0;
+  const totalSeconds = Math.floor(secs);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const hasHours = hours > 0 || (referenceDuration !== undefined && referenceDuration >= 3600);
+  if (hasHours) {
+    return `${hours}:${minutes < 10 ? '0' : ''}${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  }
+  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
 }
 
 export interface ServiceConfig {
@@ -43,9 +50,15 @@ export const SERVICE_CONFIGS: Record<string, ServiceConfig> = {
     badgeColor: '#00a8e1',
     accent: '#00a8e1',
   },
+  mercadoplay: {
+    name: 'Mercado Play',
+    badgeBg: 'rgba(255, 230, 0, 0.18)',
+    badgeColor: '#ffe600',
+    accent: '#ffe600',
+  },
   generic: {
-    name: 'Reproductor Web',
-    badgeBg: 'rgba(99, 102, 241, 0.18)',
+    name: '',
+    badgeBg: 'transparent',
     badgeColor: '#818cf8',
     accent: '#6366f1',
   },
