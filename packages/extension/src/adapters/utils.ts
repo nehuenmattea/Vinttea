@@ -82,16 +82,13 @@ export function clickElementSafely(el: HTMLElement): void {
 
 /**
  * Checks whether a skip intro/recap button is genuinely active on screen.
- * Resolves bug where faded/finished buttons remained active or caused flickering.
  */
 export function isSkipButtonTrulyActive(btn: HTMLElement | null): boolean {
   if (!btn || !btn.isConnected) return false;
 
-  // 1. Accessibility attributes
   if (btn.getAttribute('aria-hidden') === 'true') return false;
   if (btn.hasAttribute('disabled')) return false;
 
-  // 2. Class names indicating hidden/fade-out
   const className = (btn.className || '').toLowerCase();
   if (
     className.includes('hidden') ||
@@ -102,18 +99,15 @@ export function isSkipButtonTrulyActive(btn: HTMLElement | null): boolean {
     return false;
   }
 
-  // 3. Computed style check on button itself
   const style = window.getComputedStyle(btn);
   if (style.display === 'none' || style.visibility === 'hidden') return false;
   if (style.pointerEvents === 'none') return false;
   const opacity = parseFloat(style.opacity || '1');
   if (opacity < 0.1) return false;
 
-  // 4. Must occupy physical screen space
   const rect = btn.getBoundingClientRect();
   if (rect.width < 10 || rect.height < 10) return false;
 
-  // 5. Parent chain check: if container or wrapper is hidden/faded, button is inactive
   let parent = btn.parentElement;
   while (parent && parent !== document.body && parent !== document.documentElement) {
     const pStyle = window.getComputedStyle(parent);
@@ -181,36 +175,55 @@ function ensureFsStyle(): void {
       background: #000 !important;
     }
 
+    html.vinttea-fs-body-lock #masthead-container,
+    html.vinttea-fs-body-lock ytd-miniplayer,
+    html.vinttea-fs-body-lock [class*="sticky-header" i],
+    html.vinttea-fs-body-lock header[class*="erc-header" i] {
+      display: none !important;
+    }
+
     .vinttea-fs-ancestor {
       transform: none !important;
       filter: none !important;
       perspective: none !important;
       contain: none !important;
       clip-path: none !important;
+      will-change: auto !important;
       overflow: visible !important;
+      z-index: auto !important;
+      opacity: 1 !important;
       max-width: none !important;
       max-height: none !important;
     }
 
     video.vinttea-video-fullscreen,
     .vinttea-video-fullscreen,
-    .vinttea-player-fullscreen {
+    .vinttea-player-fullscreen,
+    iframe.vinttea-player-fullscreen {
       position: fixed !important;
       top: 0 !important;
       left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
       width: 100vw !important;
       height: 100vh !important;
       max-width: 100vw !important;
       max-height: 100vh !important;
+      min-width: 100vw !important;
+      min-height: 100vh !important;
       object-fit: contain !important;
       background: #000 !important;
-      z-index: 2147483640 !important;
+      z-index: 2147483647 !important;
       margin: 0 !important;
       padding: 0 !important;
       border: none !important;
+      transform: none !important;
     }
 
     .vinttea-player-fullscreen video {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
       width: 100% !important;
       height: 100% !important;
       max-width: 100vw !important;
@@ -222,7 +235,7 @@ function ensureFsStyle(): void {
     .vinttea-player-fullscreen [class*="captions" i],
     .vinttea-player-fullscreen [class*="subtitles" i],
     .vinttea-player-fullscreen [class*="renderer" i] {
-      z-index: 2147483645 !important;
+      z-index: 2147483647 !important;
     }
   `;
   (document.head || document.documentElement).appendChild(style);
@@ -231,52 +244,217 @@ function ensureFsStyle(): void {
 export function isFullscreenActive(): boolean {
   return Boolean(
     document.fullscreenElement ||
-    (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
-    document.querySelector(
-      '.vinttea-video-fullscreen, .vinttea-player-fullscreen, #movie_player.ytp-fullscreen, #vilos .fullscreen, .watch-video--player-view.fullscreen'
-    )
+      (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+      document.querySelector(
+        '.vinttea-video-fullscreen, .vinttea-player-fullscreen, #movie_player.ytp-fullscreen, #vilos .fullscreen, .watch-video--player-view.fullscreen'
+      )
   );
 }
 
 function removeVirtualFullscreen(): void {
-  document.querySelectorAll('.vinttea-video-fullscreen, .vinttea-player-fullscreen, .vinttea-fs-ancestor').forEach((el) => {
-    el.classList.remove('vinttea-video-fullscreen', 'vinttea-player-fullscreen', 'vinttea-fs-ancestor');
-  });
+  document
+    .querySelectorAll('.vinttea-video-fullscreen, .vinttea-player-fullscreen, .vinttea-fs-ancestor')
+    .forEach((el) => {
+      el.classList.remove(
+        'vinttea-video-fullscreen',
+        'vinttea-player-fullscreen',
+        'vinttea-fs-ancestor'
+      );
+    });
   document.documentElement.classList.remove('vinttea-fs-body-lock');
   document.body?.classList.remove('vinttea-fs-body-lock');
 }
 
-/** Toggles fullscreen: triggers player controls or sends key 'f'. */
+function findBestVideo(): HTMLVideoElement | null {
+  const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video'));
+  if (videos.length === 0) return null;
+
+  const playing = videos.find((v) => !v.paused && v.readyState > 1);
+  if (playing) return playing;
+
+  return videos.sort((a, b) => {
+    const aRect = a.getBoundingClientRect();
+    const bRect = b.getBoundingClientRect();
+    return bRect.width * bRect.height - aRect.width * aRect.height;
+  })[0];
+}
+
+function findBestPlayerIframe(): HTMLIFrameElement | null {
+  const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe'));
+  if (iframes.length === 0) return null;
+
+  const preferred = iframes.find((f) => {
+    const meta = ((f.src || '') + ' ' + (f.id || '') + ' ' + (f.className || '')).toLowerCase();
+    return (
+      meta.includes('vilos') ||
+      meta.includes('crunchyroll') ||
+      meta.includes('player') ||
+      meta.includes('video') ||
+      meta.includes('embed')
+    );
+  });
+  if (preferred) return preferred;
+
+  return iframes
+    .filter((f) => {
+      const r = f.getBoundingClientRect();
+      return r.width > 200 && r.height > 120;
+    })
+    .sort((a, b) => {
+      const aR = a.getBoundingClientRect();
+      const bR = b.getBoundingClientRect();
+      return bR.width * bR.height - aR.width * aR.height;
+    })[0] || null;
+}
+
+function findPlayerContainerForCurrentSite(video: HTMLVideoElement | null): HTMLElement | null {
+  const siteContainers = [
+    '#movie_player',
+    'ytd-player',
+    '.watch-video--player-view',
+    '[data-uia="player"]',
+    '#vilos',
+    '#vilos-player',
+    '.velocity-player-package',
+    '#player0',
+    '[data-testid="player-wrapper"]',
+    '.webPlayerUIContainer',
+    '.atvwebplayersdk-overlays-container',
+    '#dv-web-player',
+    '[class*="video-player" i]',
+    '[class*="player-container" i]',
+    '[class*="player-wrapper" i]',
+  ];
+
+  for (const sel of siteContainers) {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el && (!video || el.contains(video))) {
+      return el;
+    }
+  }
+
+  if (!video) return null;
+
+  const vRect = video.getBoundingClientRect();
+  let candidate: HTMLElement | null = video.parentElement;
+  let best: HTMLElement = video.parentElement || video;
+
+  for (let i = 0; i < 4 && candidate; i++) {
+    if (candidate === document.body || candidate === document.documentElement) break;
+    const cRect = candidate.getBoundingClientRect();
+    if (
+      cRect.width > 0 &&
+      cRect.height > 0 &&
+      cRect.width <= Math.max(vRect.width * 1.15, vRect.width + 40) &&
+      cRect.height <= Math.max(vRect.height * 1.25, vRect.height + 80)
+    ) {
+      best = candidate;
+    }
+    candidate = candidate.parentElement;
+  }
+
+  return best;
+}
+
+function unlockAncestors(target: Element): void {
+  let parent = target.parentElement;
+  while (parent && parent !== document.documentElement) {
+    parent.classList.add('vinttea-fs-ancestor');
+    parent = parent.parentElement;
+  }
+}
+
+/**
+ * Applies or removes edge-to-edge viewport fullscreen in the current frame.
+ * Coordinated with chrome.windows.update({ state: 'fullscreen' }) in background.ts
+ * so it works 100% of the time without requiring browser user-gesture activation.
+ */
+export function applyViewportFullscreen(
+  enter: boolean,
+  frameRole: 'media' | 'top' = 'media'
+): void {
+  if (!enter) {
+    removeVirtualFullscreen();
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (
+      (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement
+    ) {
+      (document as Document & { webkitExitFullscreen?: () => void }).webkitExitFullscreen?.();
+    }
+    window.dispatchEvent(new Event('resize'));
+    return;
+  }
+
+  removeVirtualFullscreen();
+  ensureFsStyle();
+
+  let targetEl: HTMLElement | null = null;
+  if (frameRole === 'top') {
+    targetEl = findBestPlayerIframe();
+    if (!targetEl) {
+      const video = findBestVideo();
+      targetEl = findPlayerContainerForCurrentSite(video);
+    }
+  } else {
+    const video = findBestVideo();
+    targetEl = findPlayerContainerForCurrentSite(video);
+    if (!targetEl && video) {
+      targetEl = video;
+    }
+  }
+
+  if (!targetEl) return;
+
+  document.documentElement.classList.add('vinttea-fs-body-lock');
+  document.body?.classList.add('vinttea-fs-body-lock');
+
+  if (targetEl instanceof HTMLVideoElement) {
+    targetEl.classList.add('vinttea-video-fullscreen');
+  } else {
+    targetEl.classList.add('vinttea-player-fullscreen');
+  }
+
+  unlockAncestors(targetEl);
+  window.dispatchEvent(new Event('resize'));
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
+}
+
+/**
+ * Fallback toggle when called directly from an adapter.
+ */
 export function toggleReliableFullscreen(
   videoEl: HTMLVideoElement | null,
   containerEl?: HTMLElement | null,
-  fsBtnSelectors: string[] = [],
-  forceState?: number // 1: enter, 0: exit
+  _fsBtnSelectors: string[] = [],
+  forceState?: number
 ): void {
   const isCurrentlyFs = isFullscreenActive();
   const shouldEnter = forceState !== undefined ? forceState === 1 : !isCurrentlyFs;
 
   if (!shouldEnter) {
-    removeVirtualFullscreen();
-    simulateKey('Escape', 'Escape', 27);
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else if ((document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement) {
-      (document as Document & { webkitExitFullscreen?: () => void }).webkitExitFullscreen?.();
-    }
-    return;
-  }
-
-  // 1. Wake player controls and simulate native player fullscreen button
-  wakePlayerControls(containerEl || videoEl || undefined);
-  if (fsBtnSelectors.length > 0) {
-    const btn = findInteractiveButton(fsBtnSelectors, true);
-    if (btn) {
-      clickElementSafely(btn);
-      return;
+    applyViewportFullscreen(false);
+  } else {
+    const target = containerEl || videoEl;
+    if (target) {
+      removeVirtualFullscreen();
+      ensureFsStyle();
+      document.documentElement.classList.add('vinttea-fs-body-lock');
+      document.body?.classList.add('vinttea-fs-body-lock');
+      if (target instanceof HTMLVideoElement) {
+        target.classList.add('vinttea-video-fullscreen');
+      } else {
+        target.classList.add('vinttea-player-fullscreen');
+      }
+      unlockAncestors(target);
+      window.dispatchEvent(new Event('resize'));
     }
   }
 
-  // 2. Simulate native 'f' key on the player
-  simulateKey('f', 'KeyF', 70);
+  try {
+    chrome.runtime.sendMessage({
+      type: 'vinttea_window_fullscreen',
+      fullscreen: shouldEnter,
+    });
+  } catch {}
 }

@@ -9,6 +9,7 @@ interface BatterySettingsModalProps {
   pcBattery?: BatteryState;
   phoneBattery?: { percent: number; charging: boolean } | null;
   onRequestPermission: () => Promise<boolean>;
+  onTestAlert?: () => void;
 }
 
 export function BatterySettingsModal({
@@ -19,9 +20,11 @@ export function BatterySettingsModal({
   pcBattery,
   phoneBattery,
   onRequestPermission,
+  onTestAlert,
 }: BatterySettingsModalProps) {
   if (!isOpen) return null;
 
+  const isSecureContext = typeof window !== 'undefined' && window.isSecureContext;
   const hasSysPermission =
     typeof window !== 'undefined' &&
     'Notification' in window &&
@@ -228,7 +231,13 @@ export function BatterySettingsModal({
               />
             </div>
 
-            {!hasSysPermission && (
+            {!isSecureContext && (
+              <div style={{ fontSize: '0.7rem', color: '#9ca3af', lineHeight: 1.35 }}>
+                Por conexión WiFi local (HTTP), el navegador del celular no habilita notificaciones del sistema operativo, pero verás el aviso en pantalla y la app de la PC notificará en Windows.
+              </div>
+            )}
+
+            {isSecureContext && !hasSysPermission && (
               <button
                 onClick={onRequestPermission}
                 style={{
@@ -249,22 +258,43 @@ export function BatterySettingsModal({
           </div>
         </div>
 
-        {/* Footer close button */}
-        <button
-          onClick={onClose}
-          style={{
-            background: 'var(--card-border)',
-            color: '#ffffff',
-            border: 'none',
-            padding: '10px 16px',
-            borderRadius: 12,
-            fontSize: '0.85rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          Listo
-        </button>
+        {/* Footer buttons */}
+        <div style={{ display: 'flex', gap: 10 }}>
+          {onTestAlert && (
+            <button
+              onClick={onTestAlert}
+              style={{
+                flex: 1,
+                background: 'rgba(56, 189, 248, 0.14)',
+                color: '#38bdf8',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                padding: '10px 12px',
+                borderRadius: 12,
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Probar alerta
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            style={{
+              flex: 1,
+              background: 'var(--card-border)',
+              color: '#ffffff',
+              border: 'none',
+              padding: '10px 16px',
+              borderRadius: 12,
+              fontSize: '0.85rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Listo
+          </button>
+        </div>
       </div>
     </div>
   );

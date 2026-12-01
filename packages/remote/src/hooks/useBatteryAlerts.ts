@@ -1,10 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
-import type { BatteryState } from '@vinttea/shared';
+import type { BatteryState, BatteryAlertSettings } from '@vinttea/shared';
 
-export interface BatterySettings {
-  enabled: boolean;
-  alertLow: boolean;
-  alertFull: boolean;
+export interface BatterySettings extends BatteryAlertSettings {
   systemNotifications: boolean;
 }
 
@@ -40,12 +37,33 @@ function saveSettings(settings: BatterySettings) {
   } catch {}
 }
 
-export function useBatteryAlerts(pcBattery?: BatteryState) {
+function playSoftChime(level: 'warning' | 'critical' | 'success') {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = level === 'success' ? 784 : level === 'critical' ? 440 : 587;
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.35);
+    osc.onended = () => ctx.close().catch(() => {});
+  } catch {}
+}
+
+export function useBatteryAlerts(
+  pcBattery?: BatteryState,
+  onSyncSettings?: (settings: BatteryAlertSettings) => void
+) {
   const [settings, setSettingsState] = useState<BatterySettings>(loadSettings);
   const [activeToast, setActiveToast] = useState<BatteryToast | null>(null);
   const [phoneBattery, setPhoneBattery] = useState<{ percent: number; charging: boolean } | null>(null);
 
-  // Alert tracking flags to prevent duplicate / overlapping notifications
   const alertedPcLowRef = useRef(false);
   const alertedPcCriticalRef = useRef(false);
   const alertedPcFullRef = useRef(false);
@@ -56,6 +74,15 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
 
   const toastTimerRef = useRef<number | null>(null);
 
+  // Sync settings to PC server whenever they change or on mount
+  useEffect(() => {
+    onSyncSettings?.({
+      enabled: settings.enabled,
+      alertLow: settings.alertLow,
+      alertFull: settings.alertFull,
+    });
+  }, [settings.enabled, settings.alertLow, settings.alertFull, onSyncSettings]);
+
   const updateSettings = useCallback((newSettings: Partial<BatterySettings>) => {
     setSettingsState((prev) => {
       const updated = { ...prev, ...newSettings };
@@ -65,22 +92,23 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
   }, []);
 
   const triggerAlert = useCallback(
-    (toast: BatteryToast) => {
-      if (!settings.enabled) return;
+    (toast: BatteryToast, ignoreDisabled: boolean = false) => {
+      if (!settings.enabled && !ignoreDisabled) return;
 
       // 1. Show in-app dismissible toast
       setActiveToast(toast);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       toastTimerRef.current = window.setTimeout(() => {
         setActiveToast(null);
-      }, 7000);
+      }, 7500);
 
-      // 2. Gentle vibration on phone
+      // 2. Gentle vibration & soft chime on phone
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         navigator.vibrate([180, 80, 180]);
       }
+      playSoftChime(toast.level);
 
-      // 3. System notification if granted and enabled
+      // 3. Browser native notification if supported & granted (requires HTTPS or localhost)
       if (
         settings.systemNotifications &&
         typeof window !== 'undefined' &&
@@ -99,6 +127,19 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
     },
     [settings.enabled, settings.systemNotifications]
   );
+
+  const testBatteryAlert = useCallback(() => {
+    triggerAlert(
+      {
+        id: 'test-alert',
+        title: 'Alerta de Batería Activa',
+        message: 'Avisaremos en el celular y en la PC al 20%, 10% o 100%.',
+        icon: '🔋',
+        level: 'success',
+      },
+      true
+    );
+  }, [triggerAlert]);
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -119,7 +160,6 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
 
       if (!settings.enabled) return;
 
-      // Reset alert flags when conditions clear
       if (charging || percent > 25) {
         alertedPhoneLowRef.current = false;
       }
@@ -130,7 +170,6 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
         alertedPhoneFullRef.current = false;
       }
 
-      // Alert Phone Full
       if (settings.alertFull && charging && percent >= 100 && !alertedPhoneFullRef.current) {
         alertedPhoneFullRef.current = true;
         triggerAlert({
@@ -142,10 +181,9 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
         });
       }
 
-      // Alert Phone Critical (<=10%)
       if (settings.alertLow && !charging && percent <= 10 && !alertedPhoneCriticalRef.current) {
         alertedPhoneCriticalRef.current = true;
-        alertedPhoneLowRef.current = true; // suppress lower priority
+        alertedPhoneLowRef.current = true;
         triggerAlert({
           id: 'phone-critical',
           title: 'Batería de Celular Crítica',
@@ -153,9 +191,7 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
           icon: '🪫',
           level: 'critical',
         });
-      }
-      // Alert Phone Low (<=20%)
-      else if (settings.alertLow && !charging && percent <= 20 && !alertedPhoneLowRef.current) {
+      } else if (settings.alertLow && !charging && percent <= 20 && !alertedPhoneLowRef.current) {
         alertedPhoneLowRef.current = true;
         triggerAlert({
           id: 'phone-low',
@@ -189,7 +225,6 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
     const percent = Math.round(pcBattery.percent);
     const charging = Boolean(pcBattery.charging);
 
-    // Reset flags when charging or battery level recovers
     if (charging || percent > 25) {
       alertedPcLowRef.current = false;
     }
@@ -200,32 +235,28 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
       alertedPcFullRef.current = false;
     }
 
-    // Alert Notebook Full (100%)
     if (settings.alertFull && charging && percent >= 100 && !alertedPcFullRef.current) {
       alertedPcFullRef.current = true;
       triggerAlert({
         id: 'pc-full',
         title: 'Notebook Cargada al 100%',
-        message: 'La batería de la PC está al 100%. Puedes desconectar el cargador.',
+        message: 'La batería de la PC está al 100%. Podés desconectar el cargador.',
         icon: '⚡',
         level: 'success',
       });
     }
 
-    // Alert Notebook Critical (<=10%)
     if (settings.alertLow && !charging && percent <= 10 && !alertedPcCriticalRef.current) {
       alertedPcCriticalRef.current = true;
       alertedPcLowRef.current = true;
       triggerAlert({
         id: 'pc-critical',
         title: 'Batería de Notebook Crítica',
-        message: `La PC tiene solo ${percent}% de batería. Conéctala para evitar que se apague.`,
+        message: `La PC tiene solo ${percent}% de batería. Conectala para evitar que se apague.`,
         icon: '🪫',
         level: 'critical',
       });
-    }
-    // Alert Notebook Low (<=20%)
-    else if (settings.alertLow && !charging && percent <= 20 && !alertedPcLowRef.current) {
+    } else if (settings.alertLow && !charging && percent <= 20 && !alertedPcLowRef.current) {
       alertedPcLowRef.current = true;
       triggerAlert({
         id: 'pc-low',
@@ -256,5 +287,6 @@ export function useBatteryAlerts(pcBattery?: BatteryState) {
     dismissToast,
     phoneBattery,
     requestNotificationPermission,
+    testBatteryAlert,
   };
 }

@@ -17,8 +17,8 @@ export class MercadoPlayAdapter extends GenericAdapter implements SiteAdapter {
     );
   }
 
-  override getPlayerState(): PlayerState | null {
-    const baseState = super.getPlayerState();
+  override getState(): PlayerState | null {
+    const baseState = super.getState();
     if (!baseState) return null;
 
     // Detect title from Mercado Play DOM

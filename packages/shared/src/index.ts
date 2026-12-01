@@ -10,6 +10,12 @@ export interface BatteryState {
   charging: boolean;
 }
 
+export interface BatteryAlertSettings {
+  enabled: boolean;
+  alertLow: boolean;
+  alertFull: boolean;
+}
+
 /**
  * Player state representing current playback in the active streaming tab.
  */
@@ -113,12 +119,18 @@ export interface PongMessage {
   type: 'pong';
 }
 
+export interface BatterySettingsMessage {
+  type: 'batterySettings';
+  settings: BatteryAlertSettings;
+}
+
 export type VintteaMessage =
   | IdentifyMessage
   | IdentifiedMessage
   | CommandMessage
   | StateMessage
   | StatusMessage
+  | BatterySettingsMessage
   | ErrorMessage
   | PingMessage
   | PongMessage;

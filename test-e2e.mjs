@@ -130,6 +130,20 @@ async function runTest() {
   assert(extReceivedFullscreenCommand, 'La extensión debió recibir el comando toggleFullscreen');
   console.log('✔ Extensión recibió el comando toggleFullscreen.');
 
+  console.log('5. Remoto sincronizando configuración de alertas de batería...');
+  remoteWs.send(
+    JSON.stringify({
+      type: 'batterySettings',
+      settings: { enabled: true, alertLow: true, alertFull: false },
+    })
+  );
+  await wait(300);
+  const statusRes = await fetch(`http://127.0.0.1:${PORT}/api/status`);
+  const statusJson = await statusRes.json();
+  assert.strictEqual(statusJson.batteryAlerts?.enabled, true, 'batteryAlerts.enabled debió sincronizarse');
+  assert.strictEqual(statusJson.batteryAlerts?.alertFull, false, 'batteryAlerts.alertFull debió sincronizarse');
+  console.log('✔ Configuración de alertas de batería sincronizada en /api/status.');
+
   console.log('\n🎉 ¡TODAS LAS PRUEBAS DEL PROTOCOLO PASARON EXITOSAMENTE!');
 
   remoteWs.close();

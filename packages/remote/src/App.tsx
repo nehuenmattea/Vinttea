@@ -16,7 +16,7 @@ import { BatterySettingsModal } from './components/BatterySettingsModal';
 import { IconPower } from './icons';
 
 export function App() {
-  const { serverConnected, extensionConnected, state, sendCommand } = useVintteaSocket();
+  const { serverConnected, extensionConnected, state, sendCommand, syncBatterySettings } = useVintteaSocket();
   const [showShutdownModal, setShowShutdownModal] = useState(false);
   const [showBatterySettings, setShowBatterySettings] = useState(false);
   const [showExplosion, setShowExplosion] = useState(false);
@@ -33,7 +33,8 @@ export function App() {
     dismissToast: dismissBatteryToast,
     phoneBattery,
     requestNotificationPermission,
-  } = useBatteryAlerts(state.battery);
+    testBatteryAlert,
+  } = useBatteryAlerts(state.battery, syncBatterySettings);
 
   const currentService = SERVICE_CONFIGS[state.service || 'generic'] || SERVICE_CONFIGS.generic;
   const animeTheme = getAnimeTheme(state.title, state.series);
@@ -195,6 +196,7 @@ export function App() {
         pcBattery={state.battery}
         phoneBattery={phoneBattery}
         onRequestPermission={requestNotificationPermission}
+        onTestAlert={testBatteryAlert}
       />
     </div>
   );

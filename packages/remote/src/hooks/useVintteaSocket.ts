@@ -1,5 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
-import type { PlayerState, CommandAction, VintteaMessage } from '@vinttea/shared';
+import type {
+  PlayerState,
+  CommandAction,
+  VintteaMessage,
+  BatteryAlertSettings,
+} from '@vinttea/shared';
 
 const INITIAL_PLAYER_STATE: PlayerState = {
   playing: false,
@@ -17,11 +22,22 @@ export function useVintteaSocket() {
   const [extensionConnected, setExtensionConnected] = useState(false);
   const [state, setState] = useState<PlayerState>(INITIAL_PLAYER_STATE);
   const wsRef = useRef<WebSocket | null>(null);
+  const pendingBatterySettingsRef = useRef<BatteryAlertSettings | null>(null);
 
   useEffect(() => {
     let reconnectTimer: any = null;
+    let isDisposed = false;
 
     function connect() {
+      if (isDisposed) return;
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN ||
+          wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
+
       const host = window.location.hostname || 'localhost';
       const wsUrl = `ws://${host}:9876/ws?role=remote`;
 
@@ -30,6 +46,16 @@ export function useVintteaSocket() {
 
       ws.onopen = () => {
         setServerConnected(true);
+        if (pendingBatterySettingsRef.current) {
+          try {
+            ws.send(
+              JSON.stringify({
+                type: 'batterySettings',
+                settings: pendingBatterySettingsRef.current,
+              })
+            );
+          } catch {}
+        }
       };
 
       ws.onmessage = (event) => {
@@ -48,7 +74,10 @@ export function useVintteaSocket() {
       ws.onclose = () => {
         setServerConnected(false);
         setExtensionConnected(false);
-        reconnectTimer = setTimeout(connect, 2000);
+        if (!isDisposed) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(connect, 1800);
+        }
       };
 
       ws.onerror = () => {
@@ -56,9 +85,21 @@ export function useVintteaSocket() {
       };
     }
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+          clearTimeout(reconnectTimer);
+          connect();
+        }
+      }
+    };
+
     connect();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
+      isDisposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
@@ -74,10 +115,23 @@ export function useVintteaSocket() {
     }
   }, []);
 
+  const syncBatterySettings = useCallback((settings: BatteryAlertSettings) => {
+    pendingBatterySettingsRef.current = settings;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'batterySettings',
+          settings,
+        })
+      );
+    }
+  }, []);
+
   return {
     serverConnected,
     extensionConnected,
     state,
     sendCommand,
+    syncBatterySettings,
   };
 }

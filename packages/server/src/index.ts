@@ -17,6 +17,7 @@ import {
   type StateMessage,
   type StatusMessage,
   type BatteryState,
+  type BatteryAlertSettings,
 } from '@vinttea/shared';
 
 // Helper to get local network IP
@@ -41,6 +42,11 @@ let lastKnownState: PlayerState | null = null;
 
 // PC Master Volume & Battery State
 let currentBattery: BatteryState | undefined = undefined;
+let batteryAlertSettings: BatteryAlertSettings = {
+  enabled: true,
+  alertLow: true,
+  alertFull: true,
+};
 
 function handlePcVolumeDelta(delta: number = 0.05) {
   if (process.platform !== 'win32') return;
@@ -55,21 +61,19 @@ function handleTogglePcMute() {
   exec('powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).SendKeys([char]173)"', () => {});
 }
 
-let lastFullscreenToggleTime = 0;
-function handleSendKeyF() {
-  if (process.platform !== 'win32') return;
-  const now = Date.now();
-  if (now - lastFullscreenToggleTime < 800) {
-    server.log.info('Ignoring duplicate fullscreen toggle within 800ms');
-    return;
-  }
-  lastFullscreenToggleTime = now;
-
-  const psCmd =
-    'powershell -NoProfile -Command "$w = New-Object -ComObject WScript.Shell; foreach ($t in @(\'Crunchyroll\', \'YouTube\', \'Netflix\', \'Prime Video\', \'Mercado Play\', \'chrome\', \'brave\', \'msedge\', \'firefox\', \'opera\')) { if ($w.AppActivate($t)) { break } }; Start-Sleep -Milliseconds 40; $w.SendKeys(\'f\')"';
-  exec(psCmd, (err) => {
-    if (err) server.log.warn({ err }, 'Error sending SendKeys f');
-  });
+function getIdleStateWithBattery(): PlayerState {
+  return {
+    playing: false,
+    title: 'Esperando video...',
+    position: 0,
+    duration: 0,
+    volume: 1,
+    muted: false,
+    service: 'generic',
+    battery: currentBattery,
+    shutdownSecondsLeft: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
+    updatedAt: Date.now(),
+  };
 }
 
 function updateBatteryStatus(): Promise<BatteryState | undefined> {
@@ -106,6 +110,8 @@ function updateBatteryStatus(): Promise<BatteryState | undefined> {
               battery: currentBattery,
             };
             broadcastToRemotes({ type: 'state', state: lastKnownState });
+          } else {
+            broadcastToRemotes({ type: 'state', state: getIdleStateWithBattery() });
           }
         }
       } catch {
@@ -282,6 +288,8 @@ export async function startServer(port: number = DEFAULT_PORT) {
       extensionConnected: extensionClients.size > 0,
       activeRemotes: remoteClients.size,
       lastKnownState,
+      battery: currentBattery,
+      batteryAlerts: batteryAlertSettings,
       shutdownSecondsRemaining: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
       localIp,
       port,
@@ -323,7 +331,7 @@ export async function startServer(port: number = DEFAULT_PORT) {
           };
           socket.send(JSON.stringify(statusMsg));
 
-          // If we have cached state, send it
+          // If we have cached state, send it; otherwise send battery/idle state
           if (lastKnownState) {
             const stateMsg: StateMessage = {
               type: 'state',
@@ -333,6 +341,8 @@ export async function startServer(port: number = DEFAULT_PORT) {
               },
             };
             socket.send(JSON.stringify(stateMsg));
+          } else if (currentBattery) {
+            socket.send(JSON.stringify({ type: 'state', state: getIdleStateWithBattery() }));
           }
 
           // Request fresh state from extension
@@ -378,14 +388,22 @@ export async function startServer(port: number = DEFAULT_PORT) {
                 handleTogglePcMute();
                 break;
               } else if (msg.action === 'toggleFullscreen') {
-                // Forward to extension immediately so window focus happens without delay
                 broadcastToExtensions(msg);
-                handleSendKeyF();
                 break;
               }
 
               // Forward multimedia commands to extension(s)
               broadcastToExtensions(msg);
+              break;
+            }
+
+            case 'batterySettings': {
+              batteryAlertSettings = {
+                enabled: Boolean(msg.settings?.enabled),
+                alertLow: Boolean(msg.settings?.alertLow),
+                alertFull: Boolean(msg.settings?.alertFull),
+              };
+              server.log.info({ batteryAlertSettings }, 'Battery alert settings updated from remote');
               break;
             }
 
@@ -455,7 +473,7 @@ export async function startServer(port: number = DEFAULT_PORT) {
     updateBatteryStatus().catch(() => {});
     setInterval(() => {
       updateBatteryStatus().catch(() => {});
-    }, 25000);
+    }, 15000);
 
     const localIp = getLocalNetworkIp();
     const localUrl = `http://localhost:${port}`;

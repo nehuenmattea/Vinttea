@@ -1,5 +1,6 @@
 import { defineContentScript } from 'wxt/sandbox';
 import { getAdapterForUrl } from '../src/adapters/registry';
+import { applyViewportFullscreen, isFullscreenActive } from '../src/adapters/utils';
 import type { PlayerState, CommandAction } from '../src/adapters/types';
 
 export default defineContentScript({
@@ -111,8 +112,34 @@ export default defineContentScript({
     document.addEventListener('fullscreenchange', () => setTimeout(sendStateUpdate, 0));
     document.addEventListener('webkitfullscreenchange', () => setTimeout(sendStateUpdate, 0));
 
+    // Allow pressing Escape on PC keyboard to cleanly exit Vinttea viewport fullscreen
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && isFullscreenActive()) {
+          applyViewportFullscreen(false);
+          chrome.runtime
+            .sendMessage({ type: 'vinttea_window_fullscreen', fullscreen: false })
+            .catch(() => {});
+          setTimeout(sendStateUpdate, 80);
+        }
+      },
+      true
+    );
+
     // Listen for remote commands from background service worker
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message.type === 'vinttea_apply_fullscreen') {
+        applyViewportFullscreen(Boolean(message.fullscreen), message.frameRole || 'media');
+        setTimeout(() => {
+          const adapter = getCurrentAdapter();
+          const state = adapter.getState();
+          sendResponse({ ok: true, state });
+          sendStateUpdate();
+        }, 100);
+        return true;
+      }
+
       if (message.type === 'vinttea_command') {
         const adapter = getCurrentAdapter();
         const action: CommandAction = message.action;

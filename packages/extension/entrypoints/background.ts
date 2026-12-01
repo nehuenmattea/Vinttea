@@ -1,5 +1,5 @@
 import { defineBackground } from 'wxt/sandbox';
-import type { VintteaMessage, CommandMessage, StateMessage } from '@vinttea/shared';
+import type { VintteaMessage, CommandMessage } from '@vinttea/shared';
 
 export default defineBackground(() => {
   console.log('[Vinttea Background] Service worker initialized.');
@@ -9,6 +9,10 @@ export default defineBackground(() => {
   let heartbeatTimer: any = null;
   let lastActiveMediaTabId: number | null = null;
   let lastActiveMediaFrameId: number | null = null;
+  let lastKnownPlayerState: any = null;
+
+  const previousWindowStates = new Map<number, chrome.windows.WindowState>();
+  const fullscreenTabIds = new Set<number>();
 
   const WS_URL = 'ws://localhost:9876/ws?role=extension';
 
@@ -29,7 +33,6 @@ export default defineBackground(() => {
           reconnectTimer = null;
         }
 
-        // Identify self
         ws?.send(
           JSON.stringify({
             type: 'identify',
@@ -38,10 +41,7 @@ export default defineBackground(() => {
           })
         );
 
-        // Start heartbeat ping
         startHeartbeat();
-
-        // Request state from active tab
         forwardCommandToTab('requestState');
       };
 
@@ -101,23 +101,22 @@ export default defineBackground(() => {
   }
 
   async function getTargetTab(): Promise<chrome.tabs.Tab | null> {
-    // 1. Try active tab in current/last focused window
-    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (activeTab && activeTab.id) {
-      return activeTab;
-    }
-
-    // 2. Try last active media tab if still valid
     if (lastActiveMediaTabId) {
       try {
-        const tab = await chrome.tabs.get(lastActiveMediaTabId);
-        if (tab) return tab;
+        const mediaTab = await chrome.tabs.get(lastActiveMediaTabId);
+        if (mediaTab && mediaTab.id) {
+          return mediaTab;
+        }
       } catch {
         lastActiveMediaTabId = null;
       }
     }
 
-    // 3. Fallback to any tab with audible audio or active
+    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (activeTab && activeTab.id) {
+      return activeTab;
+    }
+
     const audibleTabs = await chrome.tabs.query({ audible: true });
     if (audibleTabs.length > 0) {
       return audibleTabs[0];
@@ -125,6 +124,96 @@ export default defineBackground(() => {
 
     const allTabs = await chrome.tabs.query({});
     return allTabs[0] || null;
+  }
+
+  async function setTabFullscreen(tab: chrome.tabs.Tab, enterFs: boolean, mediaFrameId: number | null) {
+    if (!tab.id || tab.windowId === undefined) return;
+    const tabId = tab.id;
+    const windowId = tab.windowId;
+
+    let win: chrome.windows.Window | null = null;
+    try {
+      win = await chrome.windows.get(windowId);
+    } catch {
+      return;
+    }
+
+    if (enterFs) {
+      if (win.state && win.state !== 'fullscreen') {
+        previousWindowStates.set(windowId, win.state);
+      }
+      fullscreenTabIds.add(tabId);
+
+      // Expand media frame player container
+      const targetFrame = mediaFrameId ?? 0;
+      chrome.tabs
+        .sendMessage(
+          tabId,
+          { type: 'vinttea_apply_fullscreen', fullscreen: true, frameRole: 'media' },
+          { frameId: targetFrame }
+        )
+        .catch(() => {});
+
+      // If video lives inside a cross-origin iframe (e.g., Crunchyroll Vilos), expand iframe in top frame too
+      if (targetFrame > 0) {
+        chrome.tabs
+          .sendMessage(
+            tabId,
+            { type: 'vinttea_apply_fullscreen', fullscreen: true, frameRole: 'top' },
+            { frameId: 0 }
+          )
+          .catch(() => {});
+      }
+
+      try {
+        await chrome.windows.update(windowId, { state: 'fullscreen', focused: true });
+      } catch {}
+    } else {
+      fullscreenTabIds.delete(tabId);
+
+      // Remove fullscreen CSS from all frames in this tab
+      chrome.tabs
+        .sendMessage(tabId, { type: 'vinttea_apply_fullscreen', fullscreen: false })
+        .catch(() => {});
+      chrome.tabs
+        .sendMessage(
+          tabId,
+          { type: 'vinttea_apply_fullscreen', fullscreen: false },
+          { frameId: 0 }
+        )
+        .catch(() => {});
+
+      const prevState = previousWindowStates.get(windowId) || 'maximized';
+      const targetState: chrome.windows.WindowState =
+        prevState === 'fullscreen' ? 'maximized' : prevState;
+      try {
+        await chrome.windows.update(windowId, { state: targetState });
+      } catch {}
+    }
+
+    // Refresh state so PWA reflects fullscreen icon immediately
+    setTimeout(() => {
+      forwardCommandToTab('requestState');
+    }, 150);
+  }
+
+  async function handleToggleFullscreen(forceValue?: number) {
+    const tab = await getTargetTab();
+    if (!tab || !tab.id || tab.windowId === undefined) return;
+
+    let winState: chrome.windows.WindowState | undefined;
+    try {
+      const win = await chrome.windows.get(tab.windowId);
+      winState = win.state;
+    } catch {}
+
+    const currentlyFs =
+      fullscreenTabIds.has(tab.id) ||
+      winState === 'fullscreen' ||
+      Boolean(lastKnownPlayerState?.fullscreen);
+    const enterFs = forceValue !== undefined ? forceValue === 1 : !currentlyFs;
+
+    await setTabFullscreen(tab, enterFs, lastActiveMediaFrameId);
   }
 
   async function forwardCommandToTab(action: string, value?: number) {
@@ -141,52 +230,36 @@ export default defineBackground(() => {
 
     chrome.tabs.sendMessage(tab.id, msg, options, (response) => {
       if (chrome.runtime.lastError && options) {
-        // Fallback to default frame
         chrome.tabs.sendMessage(tab.id, msg, (res) => {
           if (res && res.state) {
+            lastKnownPlayerState = res.state;
             sendToServer({ type: 'state', state: res.state });
           }
         });
         return;
       }
       if (response && response.state) {
+        lastKnownPlayerState = response.state;
         sendToServer({ type: 'state', state: response.state });
       }
     });
   }
 
-  let lastKnownPlayerState: any = null;
-
   function handleServerMessage(msg: VintteaMessage) {
     if (msg.type === 'command') {
       const cmd = msg as CommandMessage;
       if (cmd.action === 'toggleFullscreen') {
-        getTargetTab().then((tab) => {
-          if (tab && tab.windowId !== undefined) {
-            // Focus the streaming tab window so that OS-level SendKeys 'f' targets the player
-            chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-          }
-        });
-        // Return without calling forwardCommandToTab to prevent duplicate double-toggle
+        handleToggleFullscreen(cmd.value);
         return;
       }
       forwardCommandToTab(cmd.action, cmd.value);
     }
   }
 
-  // Listen for messages from content scripts
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'vinttea_window_fullscreen') {
-      const windowId = sender.tab?.windowId;
-      const targetState = message.fullscreen ? 'fullscreen' : 'normal';
-      if (windowId !== undefined) {
-        chrome.windows.update(windowId, { state: targetState, focused: true }).catch(() => {});
-      } else {
-        chrome.windows.getCurrent((win) => {
-          if (win && win.id !== undefined) {
-            chrome.windows.update(win.id, { state: targetState, focused: true }).catch(() => {});
-          }
-        });
+      if (sender.tab && sender.tab.id && sender.tab.windowId !== undefined) {
+        setTabFullscreen(sender.tab, Boolean(message.fullscreen), sender.frameId ?? lastActiveMediaFrameId);
       }
       sendResponse({ ok: true });
       return;
@@ -194,10 +267,15 @@ export default defineBackground(() => {
 
     if (message.type === 'vinttea_state_update') {
       const state = message.state;
-      const hasMediaContent = state && (state.playing || (state.duration && state.duration > 0) || state.title);
+      const hasMediaContent =
+        state && (state.playing || (state.duration && state.duration > 0) || state.title);
 
-      // If this frame has no meaningful media state, but we already have an active media frame, ignore to avoid collision
-      if (!hasMediaContent && lastKnownPlayerState && (lastKnownPlayerState.playing || (lastKnownPlayerState.duration && lastKnownPlayerState.duration > 0))) {
+      if (
+        !hasMediaContent &&
+        lastKnownPlayerState &&
+        (lastKnownPlayerState.playing ||
+          (lastKnownPlayerState.duration && lastKnownPlayerState.duration > 0))
+      ) {
         sendResponse({ received: false, ignored: true });
         return;
       }
@@ -212,18 +290,25 @@ export default defineBackground(() => {
     }
   });
 
-  // Re-connect when tabs update or activate to keep service worker alive
   chrome.tabs.onActivated.addListener(async (activeInfo) => {
     lastActiveMediaTabId = activeInfo.tabId;
+    lastActiveMediaFrameId = null;
     connect();
-    // Request state from the newly focused tab
     chrome.tabs.sendMessage(activeInfo.tabId, { type: 'vinttea_command', action: 'requestState' }, (res) => {
       if (!chrome.runtime.lastError && res && res.state) {
+        lastKnownPlayerState = res.state;
         sendToServer({ type: 'state', state: res.state });
       }
     });
   });
 
-  // Connect on start
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    fullscreenTabIds.delete(tabId);
+    if (lastActiveMediaTabId === tabId) {
+      lastActiveMediaTabId = null;
+      lastActiveMediaFrameId = null;
+    }
+  });
+
   connect();
 });
