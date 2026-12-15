@@ -3,6 +3,7 @@ import type { BatteryState, BatteryAlertSettings } from '@vinttea/shared';
 
 export interface BatterySettings extends BatteryAlertSettings {
   systemNotifications: boolean;
+  soundEnabled: boolean;
 }
 
 export interface BatteryToast {
@@ -20,6 +21,7 @@ const DEFAULT_SETTINGS: BatterySettings = {
   alertLow: true,
   alertFull: true,
   systemNotifications: true,
+  soundEnabled: true,
 };
 
 function loadSettings(): BatterySettings {
@@ -37,22 +39,111 @@ function saveSettings(settings: BatterySettings) {
   } catch {}
 }
 
-function playSoftChime(level: 'warning' | 'critical' | 'success') {
+let sharedAudioCtx: AudioContext | null = null;
+let pendingBeepLevel: 'warning' | 'critical' | 'success' | null = null;
+let audioUnlockAttached = false;
+
+function getOrCreateAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+function scheduleTone(
+  ctx: AudioContext,
+  freq: number,
+  startOffset: number,
+  duration: number,
+  peakGain: number,
+  type: OscillatorType = 'triangle'
+) {
+  const start = ctx.currentTime + startOffset;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(peakGain, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + duration + 0.02);
+}
+
+function renderBeepPattern(ctx: AudioContext, level: 'warning' | 'critical' | 'success') {
+  if (level === 'critical') {
+    scheduleTone(ctx, 880, 0, 0.14, 0.45, 'square');
+    scheduleTone(ctx, 660, 0.2, 0.14, 0.45, 'square');
+    scheduleTone(ctx, 880, 0.4, 0.24, 0.45, 'square');
+  } else if (level === 'warning') {
+    scheduleTone(ctx, 660, 0, 0.15, 0.35, 'triangle');
+    scheduleTone(ctx, 520, 0.22, 0.22, 0.35, 'triangle');
+  } else {
+    scheduleTone(ctx, 587.33, 0, 0.13, 0.3, 'sine');
+    scheduleTone(ctx, 880, 0.17, 0.22, 0.32, 'sine');
+  }
+}
+
+function ensureAudioUnlocked() {
+  if (typeof window === 'undefined' || audioUnlockAttached) return;
+  audioUnlockAttached = true;
+
+  const unlock = () => {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          if (pendingBeepLevel) {
+            const level = pendingBeepLevel;
+            pendingBeepLevel = null;
+            renderBeepPattern(ctx, level);
+          }
+        })
+        .catch(() => {});
+    } else if (pendingBeepLevel) {
+      const level = pendingBeepLevel;
+      pendingBeepLevel = null;
+      renderBeepPattern(ctx, level);
+    }
+  };
+
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+  window.addEventListener('click', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+}
+
+function playAlertBeep(level: 'warning' | 'critical' | 'success') {
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = level === 'success' ? 784 : level === 'critical' ? 440 : 587;
-    gain.gain.setValueAtTime(0.06, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.35);
-    osc.onended = () => ctx.close().catch(() => {});
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      pendingBeepLevel = level;
+      ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running' && pendingBeepLevel) {
+            const lvl = pendingBeepLevel;
+            pendingBeepLevel = null;
+            renderBeepPattern(ctx, lvl);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    pendingBeepLevel = null;
+    renderBeepPattern(ctx, level);
   } catch {}
 }
 
@@ -73,6 +164,11 @@ export function useBatteryAlerts(
   const alertedPhoneFullRef = useRef(false);
 
   const toastTimerRef = useRef<number | null>(null);
+
+  // Pre-unlock Web Audio API on first user gesture so background battery alerts can beep
+  useEffect(() => {
+    ensureAudioUnlocked();
+  }, []);
 
   // Sync settings to PC server whenever they change or on mount
   useEffect(() => {
@@ -102,11 +198,13 @@ export function useBatteryAlerts(
         setActiveToast(null);
       }, 7500);
 
-      // 2. Gentle vibration & soft chime on phone
+      // 2. Vibration & clear alert beep on web control
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        navigator.vibrate([180, 80, 180]);
+        navigator.vibrate(toast.level === 'critical' ? [220, 90, 220, 90, 260] : [180, 80, 180]);
       }
-      playSoftChime(toast.level);
+      if (settings.soundEnabled) {
+        playAlertBeep(toast.level);
+      }
 
       // 3. Browser native notification if supported & granted (requires HTTPS or localhost)
       if (
@@ -125,7 +223,7 @@ export function useBatteryAlerts(
         } catch {}
       }
     },
-    [settings.enabled, settings.systemNotifications]
+    [settings.enabled, settings.systemNotifications, settings.soundEnabled]
   );
 
   const testBatteryAlert = useCallback(() => {

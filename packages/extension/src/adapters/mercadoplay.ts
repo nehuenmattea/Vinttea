@@ -1,4 +1,5 @@
 import type { SiteAdapter, PlayerState } from './types';
+import { toggleReliableFullscreen } from './utils';
 import { GenericAdapter } from './generic';
 
 export class MercadoPlayAdapter extends GenericAdapter implements SiteAdapter {
@@ -14,6 +15,27 @@ export class MercadoPlayAdapter extends GenericAdapter implements SiteAdapter {
       url.includes('mercadolibre.cl/play') ||
       url.includes('mercadolibre.com.co/play') ||
       url.includes('mercadoplay.com')
+    );
+  }
+
+  override toggleFullscreen(forceState?: number): void {
+    const video = document.querySelector<HTMLVideoElement>('video');
+    const container =
+      (video?.closest('[class*="player" i], [data-testid*="player" i]') as HTMLElement | null) ||
+      video?.parentElement;
+
+    toggleReliableFullscreen(
+      video,
+      container,
+      [
+        'button[data-testid*="fullscreen" i]',
+        'button[class*="fullscreen" i]',
+        'button[aria-label*="fullscreen" i]',
+        'button[aria-label*="pantalla completa" i]',
+        'button[title*="fullscreen" i]',
+        'button[title*="pantalla completa" i]',
+      ],
+      forceState
     );
   }
 

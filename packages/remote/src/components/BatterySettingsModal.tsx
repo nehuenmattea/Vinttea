@@ -196,6 +196,32 @@ export function BatterySettingsModal({
             />
           </label>
 
+          {/* Web Sound Beep Alert */}
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: settings.enabled ? 'pointer' : 'default',
+              opacity: settings.enabled ? 1 : 0.45,
+              fontSize: '0.83rem',
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 600 }}>Pitido en el control web</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Suena una alerta en el celular además de la PC
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              disabled={!settings.enabled}
+              checked={settings.soundEnabled}
+              onChange={(e) => onUpdateSettings({ soundEnabled: (e.target as HTMLInputElement).checked })}
+              style={{ width: 18, height: 18, accentColor: '#38bdf8', cursor: 'pointer' }}
+            />
+          </label>
+
           {/* System Notifications */}
           <div
             style={{

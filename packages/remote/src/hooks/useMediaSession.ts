@@ -35,8 +35,9 @@ function createKeepAliveAudioUrl(): string {
 
   const pcmBytes = new Uint8Array(buffer, 44, dataSize);
   for (let i = 0; i < dataSize; i++) {
-    // 20Hz low-amplitude oscillation (+/- 2 around 128)
-    pcmBytes[i] = 128 + Math.round(Math.sin((2 * Math.PI * 20 * i) / sampleRate) * 2);
+    // 20Hz sub-audible oscillation (+/- 12 around 128) so Chromium's audibility
+    // detector (~-50 dBFS threshold) keeps the lockscreen notification active.
+    pcmBytes[i] = 128 + Math.round(Math.sin((2 * Math.PI * 20 * i) / sampleRate) * 12);
   }
 
   const blob = new Blob([buffer], { type: 'audio/wav' });
@@ -119,29 +120,54 @@ export function useMediaSession(
     audio.src = audioUrl;
     audio.loop = true;
     audio.preload = 'auto';
-    audio.volume = 0.04;
+    audio.volume = 0.16;
     audio.setAttribute('playsinline', '');
     audio.style.display = 'none';
     document.body.appendChild(audio);
     silentAudioRef.current = audio;
 
+    let pauseAfterUnlockTimer: number | null = null;
+
     const unlockAndSyncAudio = () => {
       const el = silentAudioRef.current;
-      if (!el || unlockedRef.current) return;
+      if (!el) return;
+
+      if (unlockedRef.current) {
+        if (stateRef.current.playing && el.paused) {
+          el.play().catch(() => {});
+        }
+        return;
+      }
+
       el.play()
         .then(() => {
           unlockedRef.current = true;
           if (!stateRef.current.playing) {
-            el.pause();
+            if (pauseAfterUnlockTimer) window.clearTimeout(pauseAfterUnlockTimer);
+            pauseAfterUnlockTimer = window.setTimeout(() => {
+              if (!stateRef.current.playing && silentAudioRef.current) {
+                silentAudioRef.current.pause();
+              }
+            }, 150);
           }
         })
         .catch(() => {});
+    };
+
+    const handleVisibilityResume = () => {
+      if (document.visibilityState === 'visible' && stateRef.current.playing) {
+        const el = silentAudioRef.current;
+        if (el && el.paused) {
+          el.play().catch(() => {});
+        }
+      }
     };
 
     window.addEventListener('pointerdown', unlockAndSyncAudio, { passive: true });
     window.addEventListener('touchstart', unlockAndSyncAudio, { passive: true });
     window.addEventListener('click', unlockAndSyncAudio, { passive: true });
     window.addEventListener('keydown', unlockAndSyncAudio, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityResume);
 
     const safeSetHandler = (
       action: MediaSessionAction,
@@ -204,10 +230,12 @@ export function useMediaSession(
     });
 
     return () => {
+      if (pauseAfterUnlockTimer) window.clearTimeout(pauseAfterUnlockTimer);
       window.removeEventListener('pointerdown', unlockAndSyncAudio);
       window.removeEventListener('touchstart', unlockAndSyncAudio);
       window.removeEventListener('click', unlockAndSyncAudio);
       window.removeEventListener('keydown', unlockAndSyncAudio);
+      document.removeEventListener('visibilitychange', handleVisibilityResume);
 
       const actions: MediaSessionAction[] = [
         'play',

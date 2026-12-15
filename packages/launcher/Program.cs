@@ -764,32 +764,53 @@ namespace VintteaLauncher
 
     static class Program
     {
+        public const string SingleInstanceMutexName = "Local\\VintteaLauncher_SingleInstance_Mutex";
+        public const string ShowWindowEventName = "Local\\VintteaLauncher_ShowWindow_Event";
+
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
         [STAThread]
         static void Main()
         {
-            try
+            bool createdNew = false;
+            using (Mutex singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out createdNew))
             {
-                if (Environment.OSVersion.Version.Major >= 6)
+                if (!createdNew)
                 {
-                    SetProcessDPIAware();
+                    try
+                    {
+                        using (EventWaitHandle showEvent = EventWaitHandle.OpenExisting(ShowWindowEventName))
+                        {
+                            showEvent.Set();
+                        }
+                    }
+                    catch { }
+                    return;
                 }
+
+                try
+                {
+                    if (Environment.OSVersion.Version.Major >= 6)
+                    {
+                        SetProcessDPIAware();
+                    }
+                }
+                catch { }
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+
+                // Enable TLS 1.2 for modern GitHub API HTTPS requests
+                try
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // Tls12
+                }
+                catch { }
+
+                Application.Run(new MainForm());
+                GC.KeepAlive(singleInstanceMutex);
             }
-            catch { }
-
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-
-            // Enable TLS 1.2 for modern GitHub API HTTPS requests
-            try
-            {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // Tls12
-            }
-            catch { }
-
-            Application.Run(new MainForm());
         }
     }
 
@@ -849,6 +870,11 @@ namespace VintteaLauncher
         private NotifyIcon trayIcon;
         private ContextMenuStrip trayMenu;
         private ToolTip uiToolTip;
+        private EventWaitHandle showWindowEvent;
+        private volatile bool isExiting = false;
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         // UI Controls
         private Panel mainContainer;
@@ -978,6 +1004,8 @@ namespace VintteaLauncher
                     trayIcon.ShowBalloonTip(1800, "Vinttea", "El servidor sigue funcionando en segundo plano.", ToolTipIcon.Info);
                 }
             };
+
+            StartSingleInstanceListener();
 
             // Main Container
             mainContainer = new Panel();
@@ -2937,15 +2965,68 @@ namespace VintteaLauncher
             }
         }
 
+        private void StartSingleInstanceListener()
+        {
+            try
+            {
+                bool createdNew;
+                showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowWindowEventName, out createdNew);
+                Thread listenerThread = new Thread(() =>
+                {
+                    while (!isExiting)
+                    {
+                        try
+                        {
+                            if (showWindowEvent.WaitOne())
+                            {
+                                if (isExiting) break;
+                                if (!this.IsDisposed && this.IsHandleCreated)
+                                {
+                                    this.BeginInvoke(new Action(() => RestoreFromTray()));
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            break;
+                        }
+                    }
+                });
+                listenerThread.IsBackground = true;
+                listenerThread.Start();
+            }
+            catch { }
+        }
+
         private void RestoreFromTray()
         {
             this.Show();
-            this.WindowState = FormWindowState.Normal;
+            if (this.WindowState == FormWindowState.Minimized)
+            {
+                this.WindowState = FormWindowState.Normal;
+            }
+            this.Activate();
             this.BringToFront();
+            try
+            {
+                SetForegroundWindow(this.Handle);
+            }
+            catch { }
         }
 
         private void ExitApplication()
         {
+            isExiting = true;
+            if (showWindowEvent != null)
+            {
+                try
+                {
+                    showWindowEvent.Set();
+                    showWindowEvent.Dispose();
+                }
+                catch { }
+                showWindowEvent = null;
+            }
             StopServer();
             if (trayIcon != null)
             {

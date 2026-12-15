@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
-import type {
-  PlayerState,
-  CommandAction,
-  VintteaMessage,
-  BatteryAlertSettings,
+import {
+  HEARTBEAT_INTERVAL_MS,
+  type PlayerState,
+  type CommandAction,
+  type VintteaMessage,
+  type BatteryAlertSettings,
 } from '@vinttea/shared';
 
 const INITIAL_PLAYER_STATE: PlayerState = {
@@ -23,10 +24,31 @@ export function useVintteaSocket() {
   const [state, setState] = useState<PlayerState>(INITIAL_PLAYER_STATE);
   const wsRef = useRef<WebSocket | null>(null);
   const pendingBatterySettingsRef = useRef<BatteryAlertSettings | null>(null);
+  const pendingCommandsRef = useRef<Array<{ action: CommandAction; value?: number }>>([]);
+  const connectFnRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    let reconnectTimer: any = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     let isDisposed = false;
+
+    function stopHeartbeat() {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+    }
+
+    function startHeartbeat(ws: WebSocket) {
+      stopHeartbeat();
+      heartbeatTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: 'ping' }));
+          } catch {}
+        }
+      }, HEARTBEAT_INTERVAL_MS);
+    }
 
     function connect() {
       if (isDisposed) return;
@@ -46,6 +68,8 @@ export function useVintteaSocket() {
 
       ws.onopen = () => {
         setServerConnected(true);
+        startHeartbeat(ws);
+
         if (pendingBatterySettingsRef.current) {
           try {
             ws.send(
@@ -54,6 +78,13 @@ export function useVintteaSocket() {
                 settings: pendingBatterySettingsRef.current,
               })
             );
+          } catch {}
+        }
+
+        while (pendingCommandsRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
+          const cmd = pendingCommandsRef.current.shift()!;
+          try {
+            ws.send(JSON.stringify({ type: 'command', action: cmd.action, value: cmd.value }));
           } catch {}
         }
       };
@@ -72,10 +103,11 @@ export function useVintteaSocket() {
       };
 
       ws.onclose = () => {
+        stopHeartbeat();
         setServerConnected(false);
         setExtensionConnected(false);
         if (!isDisposed) {
-          clearTimeout(reconnectTimer);
+          if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(connect, 1800);
         }
       };
@@ -85,10 +117,12 @@ export function useVintteaSocket() {
       };
     }
 
+    connectFnRef.current = connect;
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-          clearTimeout(reconnectTimer);
+          if (reconnectTimer) clearTimeout(reconnectTimer);
           connect();
         }
       }
@@ -99,8 +133,10 @@ export function useVintteaSocket() {
 
     return () => {
       isDisposed = true;
+      connectFnRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      clearTimeout(reconnectTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      stopHeartbeat();
       wsRef.current?.close();
     };
   }, []);
@@ -112,6 +148,13 @@ export function useVintteaSocket() {
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'command', action, value }));
+    } else {
+      // Queue command if socket slept in background (e.g., lockscreen media notification tap)
+      if (pendingCommandsRef.current.length >= 10) {
+        pendingCommandsRef.current.shift();
+      }
+      pendingCommandsRef.current.push({ action, value });
+      connectFnRef.current?.();
     }
   }, []);
 

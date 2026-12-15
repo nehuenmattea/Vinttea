@@ -1,13 +1,17 @@
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { IconVolume, IconVolumeMute, IconFullscreen } from '../icons';
 
 interface AudioControlsProps {
   volume: number;
   muted: boolean;
+  pcVolume?: number;
+  pcMuted?: boolean;
   fullscreen?: boolean;
   activeAccent: string;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onSetVolume: (volume: number) => void;
+  onSetPcVolume: (volume: number) => void;
   onPcVolumeDelta: (delta: number) => void;
   onTogglePcMute: () => void;
 }
@@ -39,12 +43,13 @@ const pcMiniBtnStyle = {
   border: '1px solid var(--card-border)',
   color: '#e2e8f0',
   borderRadius: 10,
-  padding: '6px 12px',
-  fontSize: '0.78rem',
+  padding: '7px 12px',
+  fontSize: '0.8rem',
   fontWeight: 700,
   cursor: 'pointer',
   display: 'inline-flex',
   alignItems: 'center',
+  justifyContent: 'center',
   gap: 4,
   transition: 'background 0.15s, border-color 0.15s',
 };
@@ -52,14 +57,48 @@ const pcMiniBtnStyle = {
 export function AudioControls({
   volume,
   muted,
+  pcVolume,
+  pcMuted,
   fullscreen,
   activeAccent,
   onToggleMute,
   onToggleFullscreen,
   onSetVolume,
+  onSetPcVolume,
   onPcVolumeDelta,
   onTogglePcMute,
 }: AudioControlsProps) {
+  const [draggingPcVol, setDraggingPcVol] = useState<number | null>(null);
+  const lastPcSendRef = useRef(0);
+
+  useEffect(() => {
+    if (draggingPcVol !== null && pcVolume !== undefined) {
+      // Clear optimistic drag once server confirms or after a short settle
+      const t = window.setTimeout(() => setDraggingPcVol(null), 350);
+      return () => window.clearTimeout(t);
+    }
+  }, [pcVolume, draggingPcVol]);
+
+  const effectivePcVolume =
+    draggingPcVol !== null ? draggingPcVol : pcVolume !== undefined ? pcVolume : 1;
+  const pcPercent = pcMuted ? 0 : Math.round(effectivePcVolume * 100);
+
+  const handlePcSliderInput = (rawPercent: number) => {
+    const level = Math.max(0, Math.min(1, rawPercent / 100));
+    setDraggingPcVol(level);
+    const now = Date.now();
+    if (now - lastPcSendRef.current >= 45) {
+      lastPcSendRef.current = now;
+      onSetPcVolume(level);
+    }
+  };
+
+  const handlePcSliderCommit = (rawPercent: number) => {
+    const level = Math.max(0, Math.min(1, rawPercent / 100));
+    setDraggingPcVol(level);
+    onSetPcVolume(level);
+  };
+
   return (
     <div
       style={{
@@ -150,52 +189,119 @@ export function AudioControls({
         </span>
       </div>
 
-      {/* PC Master Volume Sub-bar (Windows Master Volume) */}
+      {/* PC Master Volume Section (Windows Master Volume) */}
       <div
         style={{
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingTop: 10,
+          flexDirection: 'column',
+          gap: 10,
+          paddingTop: 12,
           borderTop: '1px solid rgba(255, 255, 255, 0.07)',
-          gap: 8,
-          flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: '0.9rem' }}>🖥️</span>
-          <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-            Audio PC
-          </span>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: '0.9rem' }}>🖥️</span>
+            <span
+              style={{
+                fontSize: '0.78rem',
+                fontWeight: 800,
+                color: 'var(--text-muted)',
+                textTransform: 'uppercase',
+              }}
+            >
+              Audio PC
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              onClick={() => onPcVolumeDelta(-0.05)}
+              title="Bajar volumen de la PC (-5%)"
+              style={pcMiniBtnStyle}
+            >
+              <span>🔉</span>
+              <span>-5%</span>
+            </button>
+
+            <button
+              onClick={onTogglePcMute}
+              title="Silenciar / Reactivar audio de la PC"
+              style={{
+                ...pcMiniBtnStyle,
+                background: pcMuted ? 'rgba(239, 68, 68, 0.2)' : '#1a1e2d',
+                borderColor: pcMuted ? '#ef4444' : 'var(--card-border)',
+                color: pcMuted ? '#fca5a5' : '#e2e8f0',
+              }}
+            >
+              <span>{pcMuted ? '🔇' : '🔊'}</span>
+              <span>{pcMuted ? 'Muteado' : 'Mute'}</span>
+            </button>
+
+            <button
+              onClick={() => onPcVolumeDelta(0.05)}
+              title="Subir volumen de la PC (+5%)"
+              style={pcMiniBtnStyle}
+            >
+              <span>🔊</span>
+              <span>+5%</span>
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            onClick={() => onPcVolumeDelta(-0.05)}
-            title="Bajar volumen de la PC"
-            style={pcMiniBtnStyle}
+        {/* PC Master Volume Slider */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            padding: '6px 10px',
+            background: '#12151f',
+            borderRadius: 12,
+            border: '1px solid var(--card-border)',
+          }}
+        >
+          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+            {pcMuted ? '🔇' : '🖥️'}
+          </span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={pcPercent}
+            onInput={(e) => {
+              const target = e.target as HTMLInputElement;
+              handlePcSliderInput(Number(target.value));
+            }}
+            onChange={(e) => {
+              const target = e.target as HTMLInputElement;
+              handlePcSliderCommit(Number(target.value));
+            }}
+            style={{
+              flex: 1,
+              accentColor: pcMuted ? '#ef4444' : '#38bdf8',
+              cursor: 'pointer',
+              height: 6,
+            }}
+          />
+          <span
+            style={{
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              minWidth: 38,
+              textAlign: 'right',
+              color: pcMuted ? '#f87171' : '#38bdf8',
+            }}
           >
-            <span>🔉</span>
-            <span>-</span>
-          </button>
-
-          <button
-            onClick={onTogglePcMute}
-            title="Silenciar / Reactivar audio de la PC"
-            style={pcMiniBtnStyle}
-          >
-            <span>🔇</span>
-            <span>Mute</span>
-          </button>
-
-          <button
-            onClick={() => onPcVolumeDelta(0.05)}
-            title="Subir volumen de la PC"
-            style={pcMiniBtnStyle}
-          >
-            <span>🔊</span>
-            <span>+</span>
-          </button>
+            {pcVolume === undefined && draggingPcVol === null ? '--' : `${pcPercent}%`}
+          </span>
         </div>
       </div>
     </div>

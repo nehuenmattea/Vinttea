@@ -70,6 +70,7 @@ export class CrunchyrollAdapter extends GenericAdapter implements SiteAdapter {
       [
         'button[data-testid="fullscreen-button"]',
         'button[data-testid="fullscreen_button"]',
+        '[data-testid="vilos-fullscreen_button"]',
         'button[data-t="fullscreen-btn"]',
         'button[title*="pantalla completa" i]',
         'button[title*="fullscreen" i]',

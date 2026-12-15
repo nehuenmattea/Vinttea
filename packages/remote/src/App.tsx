@@ -130,6 +130,7 @@ export function App() {
         isSkipVisible={isSkipVisible}
         skipText={skipText}
         activeAccent={activeAccent}
+        isDragonBall={animeTheme?.icon === 'dragonball'}
         onSkip={handleSkipIntro}
       />
 
@@ -137,6 +138,7 @@ export function App() {
       <PlaybackControls
         playing={state.playing}
         activeAccent={activeAccent}
+        isDragonBall={animeTheme?.icon === 'dragonball'}
         onSeekRelative={(seconds) => sendCommand('seek', seconds)}
         onTogglePlay={() => sendCommand('togglePlay')}
         onPrev={() => sendCommand('prevEpisode')}
@@ -147,11 +149,14 @@ export function App() {
       <AudioControls
         volume={state.volume}
         muted={state.muted}
+        pcVolume={state.pcVolume}
+        pcMuted={state.pcMuted}
         fullscreen={state.fullscreen}
         activeAccent={activeAccent}
         onToggleMute={() => sendCommand('toggleMute')}
         onToggleFullscreen={() => sendCommand('toggleFullscreen')}
         onSetVolume={(vol) => sendCommand('setVolume', vol)}
+        onSetPcVolume={(vol) => sendCommand('setPcVolume', vol)}
         onPcVolumeDelta={(delta) => sendCommand('pcVolumeDelta', delta)}
         onTogglePcMute={() => sendCommand('togglePcMute')}
       />

@@ -1,6 +1,13 @@
 import { defineContentScript } from 'wxt/sandbox';
 import { getAdapterForUrl } from '../src/adapters/registry';
-import { applyViewportFullscreen, isFullscreenActive } from '../src/adapters/utils';
+import {
+  applyViewportFullscreen,
+  exitNativeFullscreen,
+  findBestPlayerIframe,
+  isFullscreenActive,
+  preparePlayerFocusForFullscreen,
+  requestElementFullscreen,
+} from '../src/adapters/utils';
 import type { PlayerState, CommandAction } from '../src/adapters/types';
 
 export default defineContentScript({
@@ -9,6 +16,8 @@ export default defineContentScript({
   runAt: 'document_idle',
   main() {
     let lastReportedTime = 0;
+    let armedFullscreenUntil = 0;
+    let armedFrameRole: 'media' | 'top' = 'media';
     const attachedVideos = new WeakSet<HTMLVideoElement>();
 
     function getCurrentAdapter() {
@@ -112,10 +121,31 @@ export default defineContentScript({
     document.addEventListener('fullscreenchange', () => setTimeout(sendStateUpdate, 0));
     document.addEventListener('webkitfullscreenchange', () => setTimeout(sendStateUpdate, 0));
 
-    // Allow pressing Escape on PC keyboard to cleanly exit Vinttea viewport fullscreen
-    document.addEventListener(
+    // Handle trusted OS keydown for native fullscreen user-gesture activation, plus Escape fallback
+    window.addEventListener(
       'keydown',
       (e) => {
+        if (e.key === 'F8' && Date.now() < armedFullscreenUntil) {
+          armedFullscreenUntil = 0;
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+
+          if (armedFrameRole === 'top' && document.querySelectorAll('video').length === 0) {
+            const iframe = findBestPlayerIframe();
+            if (iframe) {
+              void requestElementFullscreen(iframe);
+            }
+          } else {
+            const adapter = getCurrentAdapter();
+            adapter.toggleFullscreen?.(1);
+          }
+
+          setTimeout(sendStateUpdate, 120);
+          setTimeout(sendStateUpdate, 400);
+          return;
+        }
+
         if (e.key === 'Escape' && isFullscreenActive()) {
           applyViewportFullscreen(false);
           chrome.runtime
@@ -129,6 +159,30 @@ export default defineContentScript({
 
     // Listen for remote commands from background service worker
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message.type === 'vinttea_arm_fullscreen') {
+        armedFrameRole = message.frameRole || 'media';
+        armedFullscreenUntil = Date.now() + 2500;
+        preparePlayerFocusForFullscreen(armedFrameRole);
+        sendResponse({ ok: true });
+        return false;
+      }
+
+      if (message.type === 'vinttea_exit_fullscreen') {
+        armedFullscreenUntil = 0;
+        const adapter = getCurrentAdapter();
+        if (adapter.toggleFullscreen) {
+          adapter.toggleFullscreen(0);
+        } else {
+          void exitNativeFullscreen();
+        }
+        setTimeout(() => {
+          const state = adapter.getState();
+          sendResponse({ ok: true, isFullscreen: isFullscreenActive(), state });
+          sendStateUpdate();
+        }, 120);
+        return true;
+      }
+
       if (message.type === 'vinttea_apply_fullscreen') {
         applyViewportFullscreen(Boolean(message.fullscreen), message.frameRole || 'media');
         setTimeout(() => {

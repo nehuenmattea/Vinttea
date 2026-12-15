@@ -126,6 +126,41 @@ export default defineBackground(() => {
     return allTabs[0] || null;
   }
 
+  async function applyFallbackViewportFullscreen(
+    tabId: number,
+    windowId: number,
+    winState: chrome.windows.WindowState | undefined,
+    mediaFrameId: number | null
+  ) {
+    if (winState && winState !== 'fullscreen') {
+      previousWindowStates.set(windowId, winState);
+    }
+    fullscreenTabIds.add(tabId);
+
+    const targetFrame = mediaFrameId ?? 0;
+    chrome.tabs
+      .sendMessage(
+        tabId,
+        { type: 'vinttea_apply_fullscreen', fullscreen: true, frameRole: 'media' },
+        { frameId: targetFrame }
+      )
+      .catch(() => {});
+
+    if (targetFrame > 0) {
+      chrome.tabs
+        .sendMessage(
+          tabId,
+          { type: 'vinttea_apply_fullscreen', fullscreen: true, frameRole: 'top' },
+          { frameId: 0 }
+        )
+        .catch(() => {});
+    }
+
+    try {
+      await chrome.windows.update(windowId, { state: 'fullscreen', focused: true });
+    } catch {}
+  }
+
   async function setTabFullscreen(tab: chrome.tabs.Tab, enterFs: boolean, mediaFrameId: number | null) {
     if (!tab.id || tab.windowId === undefined) return;
     const tabId = tab.id;
@@ -139,62 +174,94 @@ export default defineBackground(() => {
     }
 
     if (enterFs) {
-      if (win.state && win.state !== 'fullscreen') {
-        previousWindowStates.set(windowId, win.state);
-      }
-      fullscreenTabIds.add(tabId);
-
-      // Expand media frame player container
-      const targetFrame = mediaFrameId ?? 0;
-      chrome.tabs
-        .sendMessage(
-          tabId,
-          { type: 'vinttea_apply_fullscreen', fullscreen: true, frameRole: 'media' },
-          { frameId: targetFrame }
-        )
-        .catch(() => {});
-
-      // If video lives inside a cross-origin iframe (e.g., Crunchyroll Vilos), expand iframe in top frame too
-      if (targetFrame > 0) {
-        chrome.tabs
-          .sendMessage(
-            tabId,
-            { type: 'vinttea_apply_fullscreen', fullscreen: true, frameRole: 'top' },
-            { frameId: 0 }
-          )
-          .catch(() => {});
-      }
-
       try {
-        await chrome.windows.update(windowId, { state: 'fullscreen', focused: true });
+        await chrome.windows.update(windowId, { focused: true });
+        await chrome.tabs.update(tabId, { active: true });
       } catch {}
+
+      const armPromises: Promise<unknown>[] = [];
+      if (mediaFrameId !== null) {
+        armPromises.push(
+          chrome.tabs
+            .sendMessage(
+              tabId,
+              { type: 'vinttea_arm_fullscreen', frameRole: 'media' },
+              { frameId: mediaFrameId }
+            )
+            .catch(() => {})
+        );
+        if (mediaFrameId > 0) {
+          armPromises.push(
+            chrome.tabs
+              .sendMessage(
+                tabId,
+                { type: 'vinttea_arm_fullscreen', frameRole: 'top' },
+                { frameId: 0 }
+              )
+              .catch(() => {})
+          );
+        }
+      } else {
+        armPromises.push(
+          chrome.tabs
+            .sendMessage(tabId, { type: 'vinttea_arm_fullscreen', frameRole: 'media' })
+            .catch(() => {})
+        );
+      }
+
+      await Promise.all(armPromises);
+      sendToServer({ type: 'triggerKey', key: 'F8' });
+
+      // Verify native fullscreen succeeded; if not (e.g. non-Windows), fall back cleanly
+      setTimeout(async () => {
+        try {
+          const currentTab = await chrome.tabs.get(tabId);
+          if (!currentTab) return;
+          const options = mediaFrameId !== null ? { frameId: mediaFrameId } : undefined;
+          chrome.tabs.sendMessage(tabId, { type: 'vinttea_command', action: 'requestState' }, options, async (res) => {
+            if (chrome.runtime.lastError || !res?.state?.fullscreen) {
+              if (!lastKnownPlayerState?.fullscreen && !fullscreenTabIds.has(tabId)) {
+                await applyFallbackViewportFullscreen(tabId, windowId, win?.state, mediaFrameId);
+                setTimeout(() => forwardCommandToTab('requestState'), 150);
+              }
+            } else {
+              lastKnownPlayerState = res.state;
+              sendToServer({ type: 'state', state: res.state });
+            }
+          });
+        } catch {}
+      }, 1400);
     } else {
+      const wasFallbackFs = fullscreenTabIds.has(tabId);
       fullscreenTabIds.delete(tabId);
 
-      // Remove fullscreen CSS from all frames in this tab
-      chrome.tabs
-        .sendMessage(tabId, { type: 'vinttea_apply_fullscreen', fullscreen: false })
-        .catch(() => {});
-      chrome.tabs
-        .sendMessage(
-          tabId,
-          { type: 'vinttea_apply_fullscreen', fullscreen: false },
-          { frameId: 0 }
-        )
-        .catch(() => {});
+      chrome.tabs.sendMessage(tabId, { type: 'vinttea_exit_fullscreen' }).catch(() => {});
+      chrome.tabs.sendMessage(tabId, { type: 'vinttea_exit_fullscreen' }, { frameId: 0 }).catch(() => {});
 
-      const prevState = previousWindowStates.get(windowId) || 'maximized';
-      const targetState: chrome.windows.WindowState =
-        prevState === 'fullscreen' ? 'maximized' : prevState;
-      try {
-        await chrome.windows.update(windowId, { state: targetState });
-      } catch {}
+      if (wasFallbackFs || win.state === 'fullscreen') {
+        const prevState = previousWindowStates.get(windowId) || 'maximized';
+        const targetState: chrome.windows.WindowState =
+          prevState === 'fullscreen' ? 'maximized' : prevState;
+        try {
+          await chrome.windows.update(windowId, { state: targetState });
+        } catch {}
+      }
+
+      setTimeout(() => {
+        const options = mediaFrameId !== null ? { frameId: mediaFrameId } : undefined;
+        chrome.tabs.sendMessage(tabId, { type: 'vinttea_command', action: 'requestState' }, options, (res) => {
+          if (!chrome.runtime.lastError && res?.state?.fullscreen) {
+            sendToServer({ type: 'triggerKey', key: 'Escape' });
+            setTimeout(() => forwardCommandToTab('requestState'), 200);
+          } else if (res?.state) {
+            lastKnownPlayerState = res.state;
+            sendToServer({ type: 'state', state: res.state });
+          } else {
+            forwardCommandToTab('requestState');
+          }
+        });
+      }, 220);
     }
-
-    // Refresh state so PWA reflects fullscreen icon immediately
-    setTimeout(() => {
-      forwardCommandToTab('requestState');
-    }, 150);
   }
 
   async function handleToggleFullscreen(forceValue?: number) {

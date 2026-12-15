@@ -124,6 +124,11 @@ export interface BatterySettingsMessage {
   settings: BatteryAlertSettings;
 }
 
+export interface TriggerKeyMessage {
+  type: 'triggerKey';
+  key: 'F8' | 'Escape';
+}
+
 export type VintteaMessage =
   | IdentifyMessage
   | IdentifiedMessage
@@ -131,6 +136,7 @@ export type VintteaMessage =
   | StateMessage
   | StatusMessage
   | BatterySettingsMessage
+  | TriggerKeyMessage
   | ErrorMessage
   | PingMessage
   | PongMessage;

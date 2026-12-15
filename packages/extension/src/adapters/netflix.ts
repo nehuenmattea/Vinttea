@@ -75,7 +75,7 @@ export class NetflixAdapter extends GenericAdapter implements SiteAdapter {
   override toggleFullscreen(forceState?: number): void {
     const video = document.querySelector<HTMLVideoElement>('video');
     const container =
-      document.querySelector<HTMLElement>('.watch-video--player-view') ||
+      document.querySelector<HTMLElement>('.watch-video--player-view, [data-uia="player"]') ||
       video?.parentElement;
 
     toggleReliableFullscreen(

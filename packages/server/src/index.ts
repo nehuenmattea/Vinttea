@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs';
 import { exec } from 'child_process';
 import qrcodeTerminal from 'qrcode-terminal';
+import { pcVolumeController, type PcVolumeState } from './pcVolume.js';
 import {
   DEFAULT_PORT,
   DEFAULT_WS_PATH,
@@ -42,23 +43,78 @@ let lastKnownState: PlayerState | null = null;
 
 // PC Master Volume & Battery State
 let currentBattery: BatteryState | undefined = undefined;
+let currentPcVolume: number | undefined = undefined;
+let currentPcMuted: boolean | undefined = undefined;
 let batteryAlertSettings: BatteryAlertSettings = {
   enabled: true,
   alertLow: true,
   alertFull: true,
 };
 
+function enrichStateWithSystem(state: PlayerState): PlayerState {
+  return {
+    ...state,
+    battery: currentBattery,
+    pcVolume: currentPcVolume,
+    pcMuted: currentPcMuted,
+    shutdownSecondsLeft: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
+  };
+}
+
+function broadcastCurrentState() {
+  if (lastKnownState) {
+    lastKnownState = enrichStateWithSystem(lastKnownState);
+    broadcastToRemotes({ type: 'state', state: lastKnownState });
+  } else {
+    broadcastToRemotes({ type: 'state', state: getIdleStateWithBattery() });
+  }
+}
+
+function applyPcVolumeState(volState: PcVolumeState | null, onlyIfChanged: boolean = false) {
+  if (!volState) return;
+  const roundedVol = Math.round(volState.volume * 100) / 100;
+  const changed =
+    currentPcVolume === undefined ||
+    Math.abs(currentPcVolume - roundedVol) >= 0.005 ||
+    currentPcMuted !== volState.muted;
+
+  currentPcVolume = roundedVol;
+  currentPcMuted = volState.muted;
+
+  if (!onlyIfChanged || changed) {
+    broadcastCurrentState();
+  }
+}
+
 function handlePcVolumeDelta(delta: number = 0.05) {
   if (process.platform !== 'win32') return;
-  const steps = Math.max(1, Math.min(10, Math.round(Math.abs(delta) >= 1 ? Math.abs(delta) : Math.abs(delta) * 20)));
-  const charCode = delta > 0 ? 175 : 174;
-  const script = `(New-Object -ComObject WScript.Shell).SendKeys([string][char]${charCode} * ${steps})`;
-  exec(`powershell -NoProfile -Command "${script}"`, () => {});
+  pcVolumeController
+    .adjustVolume(delta)
+    .then((volState) => applyPcVolumeState(volState))
+    .catch(() => {});
+}
+
+function handleSetPcVolume(level: number) {
+  if (process.platform !== 'win32') return;
+  pcVolumeController
+    .setVolume(level)
+    .then((volState) => applyPcVolumeState(volState))
+    .catch(() => {});
 }
 
 function handleTogglePcMute() {
   if (process.platform !== 'win32') return;
-  exec('powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).SendKeys([char]173)"', () => {});
+  pcVolumeController
+    .toggleMute()
+    .then((volState) => applyPcVolumeState(volState))
+    .catch(() => {});
+}
+
+function handleTriggerKey(key: 'F8' | 'Escape') {
+  if (process.platform !== 'win32') return;
+  const sendKey = key === 'Escape' ? '{ESC}' : '{F8}';
+  const script = `(New-Object -ComObject WScript.Shell).SendKeys('${sendKey}')`;
+  exec(`powershell -NoProfile -Command "${script}"`, () => {});
 }
 
 function getIdleStateWithBattery(): PlayerState {
@@ -69,6 +125,8 @@ function getIdleStateWithBattery(): PlayerState {
     duration: 0,
     volume: 1,
     muted: false,
+    pcVolume: currentPcVolume,
+    pcMuted: currentPcMuted,
     service: 'generic',
     battery: currentBattery,
     shutdownSecondsLeft: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
@@ -335,13 +393,10 @@ export async function startServer(port: number = DEFAULT_PORT) {
           if (lastKnownState) {
             const stateMsg: StateMessage = {
               type: 'state',
-              state: {
-                ...lastKnownState,
-                battery: currentBattery,
-              },
+              state: enrichStateWithSystem(lastKnownState),
             };
             socket.send(JSON.stringify(stateMsg));
-          } else if (currentBattery) {
+          } else if (currentBattery || currentPcVolume !== undefined) {
             socket.send(JSON.stringify({ type: 'state', state: getIdleStateWithBattery() }));
           }
 
@@ -381,6 +436,11 @@ export async function startServer(port: number = DEFAULT_PORT) {
               } else if (msg.action === 'cancelShutdown') {
                 handleCancelShutdown();
                 break;
+              } else if (msg.action === 'setPcVolume') {
+                if (msg.value !== undefined) {
+                  handleSetPcVolume(msg.value);
+                }
+                break;
               } else if (msg.action === 'pcVolumeDelta') {
                 handlePcVolumeDelta(msg.value !== undefined ? msg.value : 0.05);
                 break;
@@ -408,13 +468,16 @@ export async function startServer(port: number = DEFAULT_PORT) {
             }
 
             case 'state': {
-              lastKnownState = {
-                ...msg.state,
-                battery: currentBattery,
-                shutdownSecondsLeft: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
-              };
+              lastKnownState = enrichStateWithSystem(msg.state);
               // Forward updated playback state to all remote controls
               broadcastToRemotes({ type: 'state', state: lastKnownState });
+              break;
+            }
+
+            case 'triggerKey': {
+              if (clientRole === 'extension' && (msg.key === 'F8' || msg.key === 'Escape')) {
+                handleTriggerKey(msg.key);
+              }
               break;
             }
 
@@ -469,7 +532,13 @@ export async function startServer(port: number = DEFAULT_PORT) {
   try {
     await server.listen({ port, host: '0.0.0.0' });
 
-    // Poll battery status on startup and regularly
+    // Poll battery & PC master volume status on startup and regularly
+    pcVolumeController.init();
+    pcVolumeController.getState().then((s) => applyPcVolumeState(s)).catch(() => {});
+    setInterval(() => {
+      pcVolumeController.getState().then((s) => applyPcVolumeState(s, true)).catch(() => {});
+    }, 5000);
+
     updateBatteryStatus().catch(() => {});
     setInterval(() => {
       updateBatteryStatus().catch(() => {});

@@ -1,5 +1,10 @@
 import type { SiteAdapter, PlayerState } from './types';
-import { simulateKey, findInteractiveButton, clickElementSafely } from './utils';
+import {
+  simulateKey,
+  findInteractiveButton,
+  clickElementSafely,
+  toggleReliableFullscreen,
+} from './utils';
 import { GenericAdapter } from './generic';
 
 export class PrimeVideoAdapter extends GenericAdapter implements SiteAdapter {
@@ -50,6 +55,28 @@ export class PrimeVideoAdapter extends GenericAdapter implements SiteAdapter {
         text: skipBtn?.textContent?.trim() || 'Omitir intro',
       },
     };
+  }
+
+  override toggleFullscreen(forceState?: number): void {
+    const video = document.querySelector<HTMLVideoElement>('video');
+    const container =
+      document.querySelector<HTMLElement>(
+        '.webPlayerUIContainer, #dv-web-player, .atvwebplayersdk-overlays-container'
+      ) || video?.parentElement;
+
+    toggleReliableFullscreen(
+      video,
+      container,
+      [
+        '.atvwebplayersdk-fullscreen-button',
+        'button[class*="fullscreen" i]',
+        'button[aria-label*="fullscreen" i]',
+        'button[aria-label*="pantalla completa" i]',
+        'button[title*="fullscreen" i]',
+        'button[title*="pantalla completa" i]',
+      ],
+      forceState
+    );
   }
 
   override skipIntro(): void {

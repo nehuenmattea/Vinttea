@@ -220,6 +220,12 @@ function ensureFsStyle(): void {
       transform: none !important;
     }
 
+    .vinttea-player-fullscreen .html5-video-container {
+      width: 100% !important;
+      height: 100% !important;
+      position: relative !important;
+    }
+
     .vinttea-player-fullscreen video {
       position: absolute !important;
       top: 0 !important;
@@ -242,9 +248,15 @@ function ensureFsStyle(): void {
 }
 
 export function isFullscreenActive(): boolean {
+  const crossOriginIframeFullscreen =
+    window !== window.top &&
+    window.innerWidth >= window.screen.width - 2 &&
+    window.innerHeight >= window.screen.height - 2;
+
   return Boolean(
     document.fullscreenElement ||
       (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+      crossOriginIframeFullscreen ||
       document.querySelector(
         '.vinttea-video-fullscreen, .vinttea-player-fullscreen, #movie_player.ytp-fullscreen, #vilos .fullscreen, .watch-video--player-view.fullscreen'
       )
@@ -279,7 +291,7 @@ function findBestVideo(): HTMLVideoElement | null {
   })[0];
 }
 
-function findBestPlayerIframe(): HTMLIFrameElement | null {
+export function findBestPlayerIframe(): HTMLIFrameElement | null {
   const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe'));
   if (iframes.length === 0) return null;
 
@@ -420,41 +432,137 @@ export function applyViewportFullscreen(
   setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
 }
 
+function findFullscreenButton(selectors: string[]): HTMLElement | null {
+  for (const selector of selectors) {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (!el) continue;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none') continue;
+    const isDisabled =
+      el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+    if (!isDisabled) {
+      return el;
+    }
+  }
+  return null;
+}
+
+export async function requestElementFullscreen(el: Element | null): Promise<boolean> {
+  if (!el) return false;
+  try {
+    if (typeof el.requestFullscreen === 'function') {
+      await el.requestFullscreen();
+      return true;
+    }
+    const webkitEl = el as Element & { webkitRequestFullscreen?: () => Promise<void> | void };
+    if (typeof webkitEl.webkitRequestFullscreen === 'function') {
+      await webkitEl.webkitRequestFullscreen();
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export async function exitNativeFullscreen(): Promise<boolean> {
+  removeVirtualFullscreen();
+  let exited = false;
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      exited = true;
+    } else {
+      const webkitDoc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => void;
+      };
+      if (webkitDoc.webkitFullscreenElement && webkitDoc.webkitExitFullscreen) {
+        webkitDoc.webkitExitFullscreen();
+        exited = true;
+      }
+    }
+  } catch {
+    // Ignore exit errors
+  }
+  window.dispatchEvent(new Event('resize'));
+  return exited;
+}
+
+export function preparePlayerFocusForFullscreen(frameRole: 'media' | 'top' = 'media'): void {
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    active &&
+    (active.tagName === 'INPUT' ||
+      active.tagName === 'TEXTAREA' ||
+      active.isContentEditable)
+  ) {
+    active.blur();
+  }
+
+  try {
+    window.focus();
+  } catch {}
+
+  if (frameRole === 'top') {
+    const iframe = findBestPlayerIframe();
+    if (iframe) {
+      try {
+        iframe.focus();
+      } catch {}
+      return;
+    }
+  }
+
+  const video = findBestVideo();
+  const container = findPlayerContainerForCurrentSite(video);
+  const focusTarget = container || video || document.body;
+  if (focusTarget) {
+    if (!focusTarget.hasAttribute('tabindex')) {
+      focusTarget.setAttribute('tabindex', '-1');
+    }
+    try {
+      focusTarget.focus({ preventScroll: true });
+    } catch {}
+  }
+}
+
 /**
- * Fallback toggle when called directly from an adapter.
+ * Toggles native platform fullscreen (button click or requestFullscreen).
+ * When called during a valid user activation (e.g. trusted F8 keydown), enters real native fullscreen.
+ * When exiting, uses document.exitFullscreen() (no user gesture required) or the exit button.
  */
 export function toggleReliableFullscreen(
   videoEl: HTMLVideoElement | null,
   containerEl?: HTMLElement | null,
-  _fsBtnSelectors: string[] = [],
+  fsBtnSelectors: string[] = [],
   forceState?: number
 ): void {
   const isCurrentlyFs = isFullscreenActive();
   const shouldEnter = forceState !== undefined ? forceState === 1 : !isCurrentlyFs;
 
   if (!shouldEnter) {
-    applyViewportFullscreen(false);
-  } else {
-    const target = containerEl || videoEl;
-    if (target) {
-      removeVirtualFullscreen();
-      ensureFsStyle();
-      document.documentElement.classList.add('vinttea-fs-body-lock');
-      document.body?.classList.add('vinttea-fs-body-lock');
-      if (target instanceof HTMLVideoElement) {
-        target.classList.add('vinttea-video-fullscreen');
-      } else {
-        target.classList.add('vinttea-player-fullscreen');
+    void exitNativeFullscreen().then((exited) => {
+      if (!exited && isFullscreenActive()) {
+        const exitBtn = findFullscreenButton(fsBtnSelectors);
+        if (exitBtn) {
+          clickElementSafely(exitBtn);
+        }
       }
-      unlockAncestors(target);
-      window.dispatchEvent(new Event('resize'));
-    }
+    });
+    return;
   }
 
-  try {
-    chrome.runtime.sendMessage({
-      type: 'vinttea_window_fullscreen',
-      fullscreen: shouldEnter,
-    });
-  } catch {}
+  const btn = findFullscreenButton(fsBtnSelectors);
+  if (btn) {
+    clickElementSafely(btn);
+    return;
+  }
+
+  const target = containerEl || findPlayerContainerForCurrentSite(videoEl) || videoEl;
+  void requestElementFullscreen(target).then((ok) => {
+    if (!ok && videoEl && target !== videoEl) {
+      void requestElementFullscreen(videoEl);
+    }
+  });
 }
