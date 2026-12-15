@@ -10,6 +10,7 @@ export default defineBackground(() => {
   let lastActiveMediaTabId: number | null = null;
   let lastActiveMediaFrameId: number | null = null;
   let lastKnownPlayerState: any = null;
+  let pcCursorHidden = false;
 
   const previousWindowStates = new Map<number, chrome.windows.WindowState>();
   const fullscreenTabIds = new Set<number>();
@@ -319,6 +320,9 @@ export default defineBackground(() => {
         handleToggleFullscreen(cmd.value);
         return;
       }
+      if (cmd.action === 'togglePcCursor') {
+        pcCursorHidden = cmd.value === 1;
+      }
       forwardCommandToTab(cmd.action, cmd.value);
     }
   }
@@ -350,6 +354,13 @@ export default defineBackground(() => {
       if (sender.tab?.id) {
         lastActiveMediaTabId = sender.tab.id;
         lastActiveMediaFrameId = sender.frameId ?? 0;
+        if (pcCursorHidden) {
+          chrome.tabs.sendMessage(
+            sender.tab.id,
+            { type: 'vinttea_command', action: 'togglePcCursor', value: 1 },
+            { frameId: sender.frameId ?? 0 }
+          ).catch(() => {});
+        }
       }
       lastKnownPlayerState = state;
       sendToServer({ type: 'state', state });

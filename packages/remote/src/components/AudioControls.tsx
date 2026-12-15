@@ -12,8 +12,6 @@ interface AudioControlsProps {
   onToggleFullscreen: () => void;
   onSetVolume: (volume: number) => void;
   onSetPcVolume: (volume: number) => void;
-  onPcVolumeDelta: (delta: number) => void;
-  onTogglePcMute: () => void;
 }
 
 const btnStyle = {
@@ -38,22 +36,6 @@ const btnLabelStyle = {
   fontWeight: 600,
 };
 
-const pcMiniBtnStyle = {
-  background: '#1a1e2d',
-  border: '1px solid var(--card-border)',
-  color: '#e2e8f0',
-  borderRadius: 10,
-  padding: '7px 12px',
-  fontSize: '0.8rem',
-  fontWeight: 700,
-  cursor: 'pointer',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 4,
-  transition: 'background 0.15s, border-color 0.15s',
-};
-
 export function AudioControls({
   volume,
   muted,
@@ -65,8 +47,6 @@ export function AudioControls({
   onToggleFullscreen,
   onSetVolume,
   onSetPcVolume,
-  onPcVolumeDelta,
-  onTogglePcMute,
 }: AudioControlsProps) {
   const [draggingPcVol, setDraggingPcVol] = useState<number | null>(null);
   const lastPcSendRef = useRef(0);
@@ -81,7 +61,7 @@ export function AudioControls({
 
   const effectivePcVolume =
     draggingPcVol !== null ? draggingPcVol : pcVolume !== undefined ? pcVolume : 1;
-  const pcPercent = pcMuted ? 0 : Math.round(effectivePcVolume * 100);
+  const pcPercent = Math.round(effectivePcVolume * 100);
 
   const handlePcSliderInput = (rawPercent: number) => {
     const level = Math.max(0, Math.min(1, rawPercent / 100));
@@ -111,17 +91,12 @@ export function AudioControls({
         gap: 14,
       }}
     >
-      {/* Top Row: Video Mute & Fullscreen */}
+      {/* Player mute and fullscreen controls */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <button onClick={onToggleMute} style={btnStyle}>
-          {muted ? (
-            <IconVolumeMute size={22} color="#f87171" />
-          ) : (
-            <IconVolume size={22} />
-          )}
+          {muted ? <IconVolumeMute size={22} color="#f87171" /> : <IconVolume size={22} />}
           <span style={btnLabelStyle}>{muted ? 'Silenciado' : 'Mute'}</span>
         </button>
-
         <button
           className="fullscreen-button"
           onClick={onToggleFullscreen}
@@ -145,161 +120,27 @@ export function AudioControls({
         </button>
       </div>
 
-      {/* Video Volume Slider */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '6px 10px',
-          background: '#12151f',
-          borderRadius: 12,
-          border: '1px solid var(--card-border)',
-        }}
-      >
-        <span style={{ display: 'flex', color: 'var(--text-muted)' }}>
-          <IconVolume size={18} />
-        </span>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          value={muted ? 0 : Math.round(volume * 100)}
-          onInput={(e) => {
-            const target = e.target as HTMLInputElement;
-            onSetVolume(Number(target.value) / 100);
-          }}
-          style={{
-            flex: 1,
-            accentColor: activeAccent,
-            cursor: 'pointer',
-            height: 6,
-          }}
-        />
-        <span
-          style={{
-            fontSize: '0.75rem',
-            fontWeight: 700,
-            minWidth: 34,
-            textAlign: 'right',
-            color: 'var(--text-muted)',
-          }}
-        >
-          {muted ? '0%' : `${Math.round(volume * 100)}%`}
-        </span>
-      </div>
-
-      {/* PC Master Volume Section (Windows Master Volume) */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-          paddingTop: 12,
-          borderTop: '1px solid rgba(255, 255, 255, 0.07)',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: '0.9rem' }}>🖥️</span>
-            <span
-              style={{
-                fontSize: '0.78rem',
-                fontWeight: 800,
-                color: 'var(--text-muted)',
-                textTransform: 'uppercase',
-              }}
-            >
-              Audio PC
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button
-              onClick={() => onPcVolumeDelta(-0.05)}
-              title="Bajar volumen de la PC (-5%)"
-              style={pcMiniBtnStyle}
-            >
-              <span>🔉</span>
-              <span>-5%</span>
-            </button>
-
-            <button
-              onClick={onTogglePcMute}
-              title="Silenciar / Reactivar audio de la PC"
-              style={{
-                ...pcMiniBtnStyle,
-                background: pcMuted ? 'rgba(239, 68, 68, 0.2)' : '#1a1e2d',
-                borderColor: pcMuted ? '#ef4444' : 'var(--card-border)',
-                color: pcMuted ? '#fca5a5' : '#e2e8f0',
-              }}
-            >
-              <span>{pcMuted ? '🔇' : '🔊'}</span>
-              <span>{pcMuted ? 'Muteado' : 'Mute'}</span>
-            </button>
-
-            <button
-              onClick={() => onPcVolumeDelta(0.05)}
-              title="Subir volumen de la PC (+5%)"
-              style={pcMiniBtnStyle}
-            >
-              <span>🔊</span>
-              <span>+5%</span>
-            </button>
-          </div>
+      {/* Separate but visually matched sliders for platform and system audio */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: '#12151f', borderRadius: 12, border: '1px solid var(--card-border)' }}>
+          <span style={{ width: 72, color: 'var(--text-muted)', fontSize: '0.74rem', fontWeight: 700 }}>Plataforma</span>
+          <span style={{ display: 'flex', color: 'var(--text-muted)' }}>{muted ? <IconVolumeMute size={17} /> : <IconVolume size={17} />}</span>
+          <input type="range" min="0" max="100" value={muted ? 0 : Math.round(volume * 100)}
+            onInput={(e) => onSetVolume(Number((e.target as HTMLInputElement).value) / 100)}
+            style={{ flex: 1, accentColor: activeAccent, cursor: 'pointer', height: 6 }} />
+          <span style={{ minWidth: 36, textAlign: 'right', color: activeAccent, fontSize: '0.75rem', fontWeight: 700 }}>
+            {muted ? '0%' : `${Math.round(volume * 100)}%`}
+          </span>
         </div>
 
-        {/* PC Master Volume Slider */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            padding: '6px 10px',
-            background: '#12151f',
-            borderRadius: 12,
-            border: '1px solid var(--card-border)',
-          }}
-        >
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            {pcMuted ? '🔇' : '🖥️'}
-          </span>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={pcPercent}
-            onInput={(e) => {
-              const target = e.target as HTMLInputElement;
-              handlePcSliderInput(Number(target.value));
-            }}
-            onChange={(e) => {
-              const target = e.target as HTMLInputElement;
-              handlePcSliderCommit(Number(target.value));
-            }}
-            style={{
-              flex: 1,
-              accentColor: pcMuted ? '#ef4444' : '#38bdf8',
-              cursor: 'pointer',
-              height: 6,
-            }}
-          />
-          <span
-            style={{
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              minWidth: 38,
-              textAlign: 'right',
-              color: pcMuted ? '#f87171' : '#38bdf8',
-            }}
-          >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: '#12151f', borderRadius: 12, border: '1px solid var(--card-border)' }}>
+          <span style={{ width: 72, color: 'var(--text-muted)', fontSize: '0.74rem', fontWeight: 700 }}>Sistema</span>
+          <span style={{ display: 'flex', color: pcMuted ? '#f87171' : 'var(--text-muted)' }}>{pcMuted ? <IconVolumeMute size={17} /> : <IconVolume size={17} />}</span>
+          <input type="range" min="0" max="100" value={pcPercent}
+            onInput={(e) => handlePcSliderInput(Number((e.target as HTMLInputElement).value))}
+            onChange={(e) => handlePcSliderCommit(Number((e.target as HTMLInputElement).value))}
+            style={{ flex: 1, accentColor: '#38bdf8', cursor: 'pointer', height: 6 }} />
+          <span style={{ minWidth: 36, textAlign: 'right', color: '#38bdf8', fontSize: '0.75rem', fontWeight: 700 }}>
             {pcVolume === undefined && draggingPcVol === null ? '--' : `${pcPercent}%`}
           </span>
         </div>

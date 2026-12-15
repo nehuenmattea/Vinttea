@@ -5,6 +5,8 @@ interface BatterySettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: BatterySettings;
+  mediaControlsEnabled: boolean;
+  onMediaControlsEnabledChange: (enabled: boolean) => void;
   onUpdateSettings: (newSettings: Partial<BatterySettings>) => void;
   pcBattery?: BatteryState;
   phoneBattery?: { percent: number; charging: boolean } | null;
@@ -16,6 +18,8 @@ export function BatterySettingsModal({
   isOpen,
   onClose,
   settings,
+  mediaControlsEnabled,
+  onMediaControlsEnabledChange,
   onUpdateSettings,
   pcBattery,
   phoneBattery,
@@ -66,10 +70,10 @@ export function BatterySettingsModal({
             <span style={{ fontSize: '1.4rem' }}>🔋</span>
             <div>
               <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-                Alertas de Batería
+                Configuración del control
               </h3>
               <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Configuración de avisos para PC y Celular
+                Alertas de batería y controles del celular
               </p>
             </div>
           </div>
@@ -124,6 +128,34 @@ export function BatterySettingsModal({
 
         {/* Toggles */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '10px 12px',
+              background: '#1d2232',
+              borderRadius: 12,
+              border: '1px solid #2a3148',
+              cursor: 'pointer',
+              fontSize: '0.83rem',
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 700 }}>Controles multimedia del celular</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                Mostrar controles de reproducción en la pantalla de bloqueo y notificaciones
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={mediaControlsEnabled}
+              onChange={(e) => onMediaControlsEnabledChange((e.target as HTMLInputElement).checked)}
+              style={{ width: 18, height: 18, accentColor: '#6366f1', cursor: 'pointer', flexShrink: 0 }}
+            />
+          </label>
+
           {/* Master Enable */}
           <label
             style={{

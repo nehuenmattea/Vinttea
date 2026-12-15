@@ -19,11 +19,25 @@ export function App() {
   const { serverConnected, extensionConnected, state, sendCommand, syncBatterySettings } = useVintteaSocket();
   const [showShutdownModal, setShowShutdownModal] = useState(false);
   const [showBatterySettings, setShowBatterySettings] = useState(false);
+  const [mediaControlsEnabled, setMediaControlsEnabled] = useState(() => {
+    try {
+      return window.localStorage.getItem('vinttea-media-controls-enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [showExplosion, setShowExplosion] = useState(false);
   const explosionTimerRef = useRef<number | null>(null);
 
   // Hook for lockscreen & phone notification media controls (play/pause, seek, next, prev)
-  useMediaSession(state, sendCommand);
+  useMediaSession(state, sendCommand, mediaControlsEnabled);
+
+  const updateMediaControlsEnabled = (enabled: boolean) => {
+    setMediaControlsEnabled(enabled);
+    try {
+      window.localStorage.setItem('vinttea-media-controls-enabled', String(enabled));
+    } catch {}
+  };
 
   // Hook for PC & Phone battery alerts (deduplicated, configurable)
   const {
@@ -94,6 +108,8 @@ export function App() {
         serverConnected={serverConnected}
         extensionConnected={extensionConnected}
         battery={state.battery}
+        pcCursorHidden={state.pcCursorHidden}
+        onTogglePcCursor={() => sendCommand('togglePcCursor')}
         onOpenBatterySettings={() => setShowBatterySettings(true)}
         batteryAlertsEnabled={batterySettings.enabled}
       />
@@ -157,8 +173,6 @@ export function App() {
         onToggleFullscreen={() => sendCommand('toggleFullscreen')}
         onSetVolume={(vol) => sendCommand('setVolume', vol)}
         onSetPcVolume={(vol) => sendCommand('setPcVolume', vol)}
-        onPcVolumeDelta={(delta) => sendCommand('pcVolumeDelta', delta)}
-        onTogglePcMute={() => sendCommand('togglePcMute')}
       />
 
       {/* PC Power Off Trigger */}
@@ -197,6 +211,8 @@ export function App() {
         isOpen={showBatterySettings}
         onClose={() => setShowBatterySettings(false)}
         settings={batterySettings}
+        mediaControlsEnabled={mediaControlsEnabled}
+        onMediaControlsEnabledChange={updateMediaControlsEnabled}
         onUpdateSettings={updateBatterySettings}
         pcBattery={state.battery}
         phoneBattery={phoneBattery}

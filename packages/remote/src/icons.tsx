@@ -163,6 +163,16 @@ export function IconFullscreen({ size = 20, color = 'currentColor' }: { size?: n
   );
 }
 
+export function IconVisibility({ size = 18, color = 'currentColor', hidden = false }: { size?: number; color?: string; hidden?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z" />
+      {!hidden && <circle cx="12" cy="12" r="2.5" />}
+      {hidden && <path d="m4 4 16 16" />}
+    </svg>
+  );
+}
+
 export function IconFastForward({ size = 18, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

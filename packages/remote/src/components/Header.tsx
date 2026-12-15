@@ -1,5 +1,6 @@
 import type { BatteryState } from '@vinttea/shared';
 import type { ServiceConfig, AnimeTheme } from '../types/theme';
+import { IconVisibility } from '../icons';
 
 interface HeaderProps {
   currentService: ServiceConfig;
@@ -10,6 +11,8 @@ interface HeaderProps {
   battery?: BatteryState;
   onOpenBatterySettings?: () => void;
   batteryAlertsEnabled?: boolean;
+  pcCursorHidden?: boolean;
+  onTogglePcCursor?: () => void;
 }
 
 export function Header({
@@ -21,6 +24,8 @@ export function Header({
   battery,
   onOpenBatterySettings,
   batteryAlertsEnabled = true,
+  pcCursorHidden = false,
+  onTogglePcCursor,
 }: HeaderProps) {
   // Battery color & icon logic
   const renderBatteryPill = () => {
@@ -123,6 +128,30 @@ export function Header({
 
       <div className="remote-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         {renderBatteryPill()}
+
+        {onTogglePcCursor && (
+          <button
+            type="button"
+            onClick={onTogglePcCursor}
+            title={pcCursorHidden ? 'Modo normal' : 'Modo discreto'}
+            aria-label={pcCursorHidden ? 'Modo normal' : 'Modo discreto'}
+            style={{
+              background: pcCursorHidden ? 'rgba(129, 140, 248, 0.16)' : 'var(--card)',
+              border: `1px solid ${pcCursorHidden ? 'rgba(129, 140, 248, 0.42)' : 'var(--card-border)'}`,
+              borderRadius: 9999,
+              width: 30,
+              height: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              color: pcCursorHidden ? '#a5b4fc' : 'var(--text-muted)',
+              padding: 0,
+            }}
+          >
+            <IconVisibility size={17} hidden={pcCursorHidden} />
+          </button>
+        )}
 
         {/* Battery / Notification settings button */}
         {onOpenBatterySettings && (

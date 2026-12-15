@@ -45,6 +45,7 @@ let lastKnownState: PlayerState | null = null;
 let currentBattery: BatteryState | undefined = undefined;
 let currentPcVolume: number | undefined = undefined;
 let currentPcMuted: boolean | undefined = undefined;
+let pcCursorHidden = false;
 let batteryAlertSettings: BatteryAlertSettings = {
   enabled: true,
   alertLow: true,
@@ -57,6 +58,7 @@ function enrichStateWithSystem(state: PlayerState): PlayerState {
     battery: currentBattery,
     pcVolume: currentPcVolume,
     pcMuted: currentPcMuted,
+    pcCursorHidden,
     shutdownSecondsLeft: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
   };
 }
@@ -110,6 +112,18 @@ function handleTogglePcMute() {
     .catch(() => {});
 }
 
+function handleTogglePcCursor() {
+  if (process.platform !== 'win32') return;
+  const hideCursor = !pcCursorHidden;
+  pcCursorHidden = hideCursor;
+  broadcastToExtensions({
+    type: 'command',
+    action: 'togglePcCursor',
+    value: hideCursor ? 1 : 0,
+  });
+  broadcastCurrentState();
+}
+
 function handleTriggerKey(key: 'F8' | 'Escape') {
   if (process.platform !== 'win32') return;
   const sendKey = key === 'Escape' ? '{ESC}' : '{F8}';
@@ -127,6 +141,7 @@ function getIdleStateWithBattery(): PlayerState {
     muted: false,
     pcVolume: currentPcVolume,
     pcMuted: currentPcMuted,
+    pcCursorHidden,
     service: 'generic',
     battery: currentBattery,
     shutdownSecondsLeft: shutdownSecondsRemaining > 0 ? shutdownSecondsRemaining : undefined,
@@ -446,6 +461,9 @@ export async function startServer(port: number = DEFAULT_PORT) {
                 break;
               } else if (msg.action === 'togglePcMute') {
                 handleTogglePcMute();
+                break;
+              } else if (msg.action === 'togglePcCursor') {
+                handleTogglePcCursor();
                 break;
               } else if (msg.action === 'toggleFullscreen') {
                 broadcastToExtensions(msg);

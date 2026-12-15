@@ -12,29 +12,29 @@ using System;
 using System.Globalization;
 using System.Runtime.InteropServices;
 
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+[ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IAudioEndpointVolume {
     int RegisterControlChangeNotify(IntPtr pNotify);
     int UnregisterControlChangeNotify(IntPtr pNotify);
     int GetChannelCount(out uint pnChannelCount);
-    int SetMasterVolumeLevel(float fLevelDB, Guid pguidEventContext);
-    int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
+    int SetMasterVolumeLevel(float fLevelDB, ref Guid pguidEventContext);
+    int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
     int GetMasterVolumeLevel(out float pfLevelDB);
     int GetMasterVolumeLevelScalar(out float pfLevel);
-    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, Guid pguidEventContext);
-    int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, Guid pguidEventContext);
+    int SetChannelVolumeLevel(uint nChannel, float fLevelDB, ref Guid pguidEventContext);
+    int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, ref Guid pguidEventContext);
     int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
     int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, Guid pguidEventContext);
-    int GetMute(out bool pbMute);
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
 }
 
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDevice {
     int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
 }
 
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMMDeviceEnumerator {
     int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
     int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
@@ -66,12 +66,13 @@ public class VintteaAudio {
     public static string SetVolume(float level) {
         var vol = GetVol();
         float clamped = Math.Max(0f, Math.Min(1f, level));
-        Marshal.ThrowExceptionForHR(vol.SetMasterVolumeLevelScalar(clamped, Guid.Empty));
+        Guid eventContext = Guid.Empty;
+        Marshal.ThrowExceptionForHR(vol.SetMasterVolumeLevelScalar(clamped, ref eventContext));
         if (clamped > 0.001f) {
             bool muted;
             Marshal.ThrowExceptionForHR(vol.GetMute(out muted));
             if (muted) {
-                Marshal.ThrowExceptionForHR(vol.SetMute(false, Guid.Empty));
+                Marshal.ThrowExceptionForHR(vol.SetMute(false, ref eventContext));
             }
         }
         return GetState();
@@ -82,12 +83,13 @@ public class VintteaAudio {
         float current;
         Marshal.ThrowExceptionForHR(vol.GetMasterVolumeLevelScalar(out current));
         float target = Math.Max(0f, Math.Min(1f, current + delta));
-        Marshal.ThrowExceptionForHR(vol.SetMasterVolumeLevelScalar(target, Guid.Empty));
+        Guid eventContext = Guid.Empty;
+        Marshal.ThrowExceptionForHR(vol.SetMasterVolumeLevelScalar(target, ref eventContext));
         if (delta > 0f && target > 0.001f) {
             bool muted;
             Marshal.ThrowExceptionForHR(vol.GetMute(out muted));
             if (muted) {
-                Marshal.ThrowExceptionForHR(vol.SetMute(false, Guid.Empty));
+                Marshal.ThrowExceptionForHR(vol.SetMute(false, ref eventContext));
             }
         }
         return GetState();
@@ -97,7 +99,8 @@ public class VintteaAudio {
         var vol = GetVol();
         bool muted;
         Marshal.ThrowExceptionForHR(vol.GetMute(out muted));
-        Marshal.ThrowExceptionForHR(vol.SetMute(!muted, Guid.Empty));
+        Guid eventContext = Guid.Empty;
+        Marshal.ThrowExceptionForHR(vol.SetMute(!muted, ref eventContext));
         return GetState();
     }
 }
@@ -109,17 +112,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $cmd = $line.Trim()
     if (-not $cmd) { continue }
     try {
-        $parts = $cmd -split '\s+'
-        $op = $parts[0]
-        if ($op -eq 'get') {
+        $volumeMatch = [regex]::Match($cmd, '^volume\\s+([0-9]+(?:\\.[0-9]+)?)$')
+        $deltaMatch = [regex]::Match($cmd, '^delta\\s+(-?[0-9]+(?:\\.[0-9]+)?)$')
+        if ($cmd -eq 'get') {
             [Console]::Out.WriteLine([VintteaAudio]::GetState())
-        } elseif ($op -eq 'set' -and $parts.Length -ge 2) {
-            $val = [float]::Parse($parts[1], [System.Globalization.CultureInfo]::InvariantCulture)
+        } elseif ($volumeMatch.Success) {
+            $val = [float]::Parse($volumeMatch.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
             [Console]::Out.WriteLine([VintteaAudio]::SetVolume($val))
-        } elseif ($op -eq 'delta' -and $parts.Length -ge 2) {
-            $val = [float]::Parse($parts[1], [System.Globalization.CultureInfo]::InvariantCulture)
+        } elseif ($deltaMatch.Success) {
+            $val = [float]::Parse($deltaMatch.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
             [Console]::Out.WriteLine([VintteaAudio]::AdjustVolume($val))
-        } elseif ($op -eq 'mute') {
+        } elseif ($cmd -eq 'mute') {
             [Console]::Out.WriteLine([VintteaAudio]::ToggleMute())
         } else {
             [Console]::Out.WriteLine("ERR:unknown")
@@ -155,6 +158,10 @@ class PcVolumeController {
     });
     this.proc = proc;
 
+    proc.stderr.on('data', (chunk: Buffer) => {
+      console.error(`[Vinttea] PC volume worker: ${chunk.toString().trim()}`);
+    });
+
     const rl = readline.createInterface({ input: proc.stdout });
     rl.on('line', (rawLine) => {
       const line = rawLine.trim();
@@ -174,6 +181,9 @@ class PcVolumeController {
           this.inFlightTimer = null;
         }
         req.resolve(this.parseLine(line));
+        if (line.startsWith('ERR:')) {
+          console.error(`[Vinttea] PC volume command failed: ${line.slice(4)}`);
+        }
         this.pumpQueue();
       }
     });
@@ -253,7 +263,7 @@ class PcVolumeController {
 
   setVolume(level: number): Promise<PcVolumeState | null> {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0.5));
-    return this.sendCommand(`set ${clamped.toFixed(3)}`);
+    return this.sendCommand(`volume ${clamped.toFixed(3)}`);
   }
 
   adjustVolume(delta: number): Promise<PcVolumeState | null> {

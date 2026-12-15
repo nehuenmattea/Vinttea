@@ -233,6 +233,24 @@ export default defineContentScript({
               adapter.toggleMute();
             }
             break;
+          case 'togglePcCursor': {
+            const hidden = value !== undefined
+              ? value === 1
+              : !document.documentElement.classList.contains('vinttea-pointer-hidden');
+            let style = document.getElementById('vinttea-pointer-style') as HTMLStyleElement | null;
+            if (!style) {
+              style = document.createElement('style');
+              style.id = 'vinttea-pointer-style';
+              style.textContent = `
+                html.vinttea-pointer-hidden, html.vinttea-pointer-hidden * {
+                  cursor: none !important;
+                }
+              `;
+              (document.head || document.documentElement).appendChild(style);
+            }
+            document.documentElement.classList.toggle('vinttea-pointer-hidden', hidden);
+            break;
+          }
           case 'toggleFullscreen':
             if (adapter.toggleFullscreen) {
               adapter.toggleFullscreen(value);

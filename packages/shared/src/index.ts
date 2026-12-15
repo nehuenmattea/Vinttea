@@ -31,6 +31,7 @@ export interface PlayerState {
   muted: boolean;       // reproductor web
   pcVolume?: number;    // 0.0 to 1.0 (volumen maestro del sistema PC)
   pcMuted?: boolean;    // silenciado maestro en PC
+  pcCursorHidden?: boolean;
   battery?: BatteryState; // Estado de batería de la PC si aplica
   fullscreen?: boolean;
   service?: 'youtube' | 'youtubemusic' | 'netflix' | 'crunchyroll' | 'prime' | 'mercadoplay' | 'generic' | string;
@@ -61,6 +62,7 @@ export type CommandAction =
   | 'setPcVolume'       // target PC master volume (0.0 to 1.0)
   | 'pcVolumeDelta'     // change PC master volume (+0.05, -0.05)
   | 'togglePcMute'      // mute / unmute Windows master audio
+  | 'togglePcCursor'    // show or hide the Windows cursor
   | 'toggleFullscreen'
   | 'nextEpisode'
   | 'prevEpisode'

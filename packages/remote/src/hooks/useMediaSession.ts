@@ -3,9 +3,8 @@ import type { PlayerState, CommandAction } from '@vinttea/shared';
 
 /**
  * Generates a 5-second 8kHz 8-bit mono WAV with an ultra-low-amplitude 20Hz signal
- * (+/- 2 around 128). This is completely inaudible to human ears yet passes
- * Chromium's audibility threshold so Android/iOS keeps the lockscreen & notification
- * media controls active instead of dropping pure digital silence.
+ * Low-level 20Hz audio keeps a media session alive while playback is paused and the
+ * remote page is backgrounded by the phone OS.
  */
 function createKeepAliveAudioUrl(): string {
   const sampleRate = 8000;
@@ -96,7 +95,8 @@ function createFallbackArtworkPng(): string {
  */
 export function useMediaSession(
   state: PlayerState,
-  sendCommand: (action: CommandAction, value?: number) => void
+  sendCommand: (action: CommandAction, value?: number) => void,
+  enabled = true
 ) {
   const silentAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioBlobUrlRef = useRef<string | null>(null);
@@ -111,7 +111,7 @@ export function useMediaSession(
 
   // 1. Initialize keep-alive audio & register MediaSession action handlers ONCE
   useEffect(() => {
-    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !enabled) return;
 
     const audioUrl = createKeepAliveAudioUrl();
     audioBlobUrlRef.current = audioUrl;
@@ -120,13 +120,18 @@ export function useMediaSession(
     audio.src = audioUrl;
     audio.loop = true;
     audio.preload = 'auto';
+    // Keep a clear audio focus on Android while remaining very quiet.
     audio.volume = 0.16;
     audio.setAttribute('playsinline', '');
     audio.style.display = 'none';
     document.body.appendChild(audio);
     silentAudioRef.current = audio;
 
-    let pauseAfterUnlockTimer: number | null = null;
+    const recoverKeepAliveAudio = () => {
+      if (!unlockedRef.current || !silentAudioRef.current?.paused) return;
+      silentAudioRef.current.play().catch(() => {});
+    };
+    audio.addEventListener('pause', recoverKeepAliveAudio);
 
     const unlockAndSyncAudio = () => {
       const el = silentAudioRef.current;
@@ -142,20 +147,12 @@ export function useMediaSession(
       el.play()
         .then(() => {
           unlockedRef.current = true;
-          if (!stateRef.current.playing) {
-            if (pauseAfterUnlockTimer) window.clearTimeout(pauseAfterUnlockTimer);
-            pauseAfterUnlockTimer = window.setTimeout(() => {
-              if (!stateRef.current.playing && silentAudioRef.current) {
-                silentAudioRef.current.pause();
-              }
-            }, 150);
-          }
         })
         .catch(() => {});
     };
 
     const handleVisibilityResume = () => {
-      if (document.visibilityState === 'visible' && stateRef.current.playing) {
+      if (document.visibilityState === 'visible' && unlockedRef.current) {
         const el = silentAudioRef.current;
         if (el && el.paused) {
           el.play().catch(() => {});
@@ -190,7 +187,6 @@ export function useMediaSession(
 
     safeSetHandler('pause', () => {
       sendCommandRef.current('pause');
-      silentAudioRef.current?.pause();
       try {
         navigator.mediaSession.playbackState = 'paused';
       } catch {}
@@ -198,7 +194,6 @@ export function useMediaSession(
 
     safeSetHandler('stop', () => {
       sendCommandRef.current('pause');
-      silentAudioRef.current?.pause();
       try {
         navigator.mediaSession.playbackState = 'paused';
       } catch {}
@@ -230,12 +225,12 @@ export function useMediaSession(
     });
 
     return () => {
-      if (pauseAfterUnlockTimer) window.clearTimeout(pauseAfterUnlockTimer);
       window.removeEventListener('pointerdown', unlockAndSyncAudio);
       window.removeEventListener('touchstart', unlockAndSyncAudio);
       window.removeEventListener('click', unlockAndSyncAudio);
       window.removeEventListener('keydown', unlockAndSyncAudio);
       document.removeEventListener('visibilitychange', handleVisibilityResume);
+      audio.removeEventListener('pause', recoverKeepAliveAudio);
 
       const actions: MediaSessionAction[] = [
         'play',
@@ -259,11 +254,19 @@ export function useMediaSession(
         audioBlobUrlRef.current = null;
       }
     };
-  }, []);
+  }, [enabled]);
 
   // 2. Update MediaMetadata ONLY when track/video info changes
   useEffect(() => {
     if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+
+    if (!enabled) {
+      try {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+      } catch {}
+      return;
+    }
 
     try {
       const titleText = state.episode || state.title || 'Vinttea Remote';
@@ -292,11 +295,12 @@ export function useMediaSession(
     } catch (err) {
       console.warn('[Vinttea] MediaMetadata error:', err);
     }
-  }, [state.title, state.episode, state.series, state.season, state.thumbnail, state.service]);
+  }, [enabled, state.title, state.episode, state.series, state.season, state.thumbnail, state.service]);
 
-  // 3. Synchronize playbackState & keep-alive audio ONLY when playing toggles
+  // 3. Keep the audio session alive while paused so the phone retains lock-screen controls.
   useEffect(() => {
     if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!enabled) return;
 
     try {
       if (state.playing) {
@@ -311,18 +315,19 @@ export function useMediaSession(
         }
       } else {
         navigator.mediaSession.playbackState = 'paused';
-        if (silentAudioRef.current && !silentAudioRef.current.paused) {
-          silentAudioRef.current.pause();
+        if (unlockedRef.current && silentAudioRef.current?.paused) {
+          silentAudioRef.current.play().catch(() => {});
         }
       }
     } catch {}
-  }, [state.playing]);
+  }, [enabled, state.playing]);
 
   // 4. Update timeline scrubber position independently
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
       !('mediaSession' in navigator) ||
+      !enabled ||
       !('setPositionState' in navigator.mediaSession)
     ) {
       return;
@@ -347,5 +352,5 @@ export function useMediaSession(
         position: clampedPosition,
       });
     } catch {}
-  }, [state.position, state.duration, state.playbackRate]);
+  }, [enabled, state.position, state.duration, state.playbackRate]);
 }
