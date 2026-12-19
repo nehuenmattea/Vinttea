@@ -1,6 +1,6 @@
 import type { BatteryState } from '@vinttea/shared';
 import type { BatterySettings } from '../hooks/useBatteryAlerts';
-import type { MediaSecondaryActionMode } from '../hooks/useMediaSession';
+import type { KeepAliveStatus, MediaSecondaryActionMode } from '../hooks/useMediaSession';
 
 interface BatterySettingsModalProps {
   isOpen: boolean;
@@ -10,6 +10,7 @@ interface BatterySettingsModalProps {
   onMediaControlsEnabledChange: (enabled: boolean) => void;
   mediaSecondaryMode: MediaSecondaryActionMode;
   onMediaSecondaryModeChange: (mode: MediaSecondaryActionMode) => void;
+  mediaSessionStatus?: KeepAliveStatus;
   onUpdateSettings: (newSettings: Partial<BatterySettings>) => void;
   pcBattery?: BatteryState;
   phoneBattery?: { percent: number; charging: boolean } | null;
@@ -25,6 +26,7 @@ export function BatterySettingsModal({
   onMediaControlsEnabledChange,
   mediaSecondaryMode,
   onMediaSecondaryModeChange,
+  mediaSessionStatus,
   onUpdateSettings,
   pcBattery,
   phoneBattery,
@@ -177,6 +179,24 @@ export function BatterySettingsModal({
               <div style={{ fontWeight: 700, color: '#e5e7eb' }}>
                 Botones secundarios en notificación
               </div>
+              {mediaSessionStatus && (
+                <div style={{ fontSize: '0.68rem', color: '#9ca3af' }}>
+                  Estado:{' '}
+                  <span style={{ color: mediaSessionStatus.startsWith('audio') || mediaSessionStatus === 'web-audio' ? '#10b981' : '#fbbf24', fontWeight: 700 }}>
+                    {mediaSessionStatus === 'audio-wav'
+                      ? 'Activo (Audio WAV)'
+                      : mediaSessionStatus === 'audio-data'
+                      ? 'Activo (Data URI)'
+                      : mediaSessionStatus === 'web-audio'
+                      ? 'Activo (Web Audio)'
+                      : mediaSessionStatus === 'waiting-gesture'
+                      ? 'Esperando toque en pantalla'
+                      : mediaSessionStatus === 'unsupported'
+                      ? 'No soportado por el navegador'
+                      : 'Desactivado'}
+                  </span>
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 6 }}>
                 {(
                   [

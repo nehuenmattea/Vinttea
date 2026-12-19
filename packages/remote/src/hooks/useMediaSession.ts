@@ -1,5 +1,8 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PlayerState, CommandAction } from '@vinttea/shared';
+
+export type MediaSecondaryActionMode = 'both' | 'episodes' | 'seek';
+export type KeepAliveStatus = 'disabled' | 'waiting-gesture' | 'audio-wav' | 'audio-data' | 'web-audio' | 'unsupported';
 
 // Minimal 1-sample silent WAV data URI as last-resort fallback if Blob URLs are blocked
 const FALLBACK_DATA_WAV =
@@ -103,24 +106,26 @@ function isSessionActive(state: PlayerState): boolean {
 /**
  * Connects the remote page with the native phone notification / lock screen media controls
  * using navigator.mediaSession with a multi-tier keep-alive fallback strategy:
- * 1) Primary: <audio> playing a 20Hz sub-audible PCM WAV Blob URL.
- * 2) Fallback A: Web Audio API AudioContext 20Hz oscillator (also piped to <audio> via MediaStream if supported).
- * 3) Fallback B: Inline base64 WAV data URI on <audio> if Blob URLs are blocked.
+ * 1) Primary: Audio() playing a 20Hz sub-audible PCM WAV Blob URL.
+ * 2) Fallback A: Inline base64 WAV data URI on Audio() if Blob URLs fail.
+ * 3) Fallback B: Independent Web Audio API AudioContext 20Hz oscillator.
  */
-export type MediaSecondaryActionMode = 'both' | 'episodes' | 'seek';
-
 export function useMediaSession(
   state: PlayerState,
   sendCommand: (action: CommandAction, value?: number) => void,
   enabled = true,
   secondaryActionMode: MediaSecondaryActionMode = 'both'
-) {
+): { status: KeepAliveStatus } {
   const silentAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioBlobUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const oscRef = useRef<OscillatorNode | null>(null);
   const fallbackArtRef = useRef<string | null>(null);
   const unlockedRef = useRef(false);
+  const [status, setStatus] = useState<KeepAliveStatus>(() => {
+    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return 'unsupported';
+    return enabled ? 'waiting-gesture' : 'disabled';
+  });
 
   const sendCommandRef = useRef(sendCommand);
   sendCommandRef.current = sendCommand;
@@ -150,19 +155,6 @@ export function useMediaSession(
         gain.gain.value = 0.015;
         osc.connect(gain);
         gain.connect(ctx.destination);
-
-        // Also pipe into <audio> via MediaStream if supported so the browser registers an active media element
-        if (typeof ctx.createMediaStreamDestination === 'function' && silentAudioRef.current) {
-          try {
-            const streamDest = ctx.createMediaStreamDestination();
-            gain.connect(streamDest);
-            if (silentAudioRef.current.paused) {
-              silentAudioRef.current.srcObject = streamDest.stream;
-              silentAudioRef.current.play().catch(() => {});
-            }
-          } catch {}
-        }
-
         osc.start();
         audioCtxRef.current = ctx;
         oscRef.current = osc;
@@ -180,7 +172,7 @@ export function useMediaSession(
   const ensureKeepAlivePlaying = async (): Promise<boolean> => {
     const el = silentAudioRef.current;
 
-    // Tier 1: Primary <audio> element with WAV Blob URL
+    // Tier 1: Primary Audio() element with WAV Blob URL
     if (el) {
       if (!el.paused) {
         syncPlaybackState();
@@ -189,16 +181,17 @@ export function useMediaSession(
       try {
         await el.play();
         unlockedRef.current = true;
+        setStatus(el.src.startsWith('data:') ? 'audio-data' : 'audio-wav');
         syncPlaybackState();
         return true;
       } catch {
-        // Tier 1 failed; try Tier 3 inline data URI on <audio> if Blob URL failed to load
-        if (el.error || !el.src) {
+        // Tier 2: Retry with inline data URI only if Blob URL errored
+        if (el.error && !el.src.startsWith('data:')) {
           try {
-            el.srcObject = null;
             el.src = FALLBACK_DATA_WAV;
             await el.play();
             unlockedRef.current = true;
+            setStatus('audio-data');
             syncPlaybackState();
             return true;
           } catch {}
@@ -206,10 +199,11 @@ export function useMediaSession(
       }
     }
 
-    // Tier 2: Web Audio API fallback
+    // Tier 3: Independent Web Audio API fallback (does not overwrite silentAudioRef.srcObject)
     const webAudioOk = await startWebAudioFallback();
     if (webAudioOk) {
       unlockedRef.current = true;
+      setStatus('web-audio');
       syncPlaybackState();
       return true;
     }
@@ -217,9 +211,18 @@ export function useMediaSession(
     return false;
   };
 
-  // 1. Initialize keep-alive audio & register MediaSession action handlers ONCE
+  // 1. Initialize keep-alive audio & register core MediaSession action handlers
   useEffect(() => {
-    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !enabled) return;
+    if (typeof window === 'undefined' || !('mediaSession' in navigator)) {
+      setStatus('unsupported');
+      return;
+    }
+    if (!enabled) {
+      setStatus('disabled');
+      unlockedRef.current = false;
+      return;
+    }
+    setStatus('waiting-gesture');
 
     let audioUrl: string | null = null;
     try {
@@ -229,31 +232,28 @@ export function useMediaSession(
       audioBlobUrlRef.current = null;
     }
 
-    const audio = document.createElement('audio');
-    audio.src = audioUrl || FALLBACK_DATA_WAV;
+    // Use new Audio() without display:none so Android/Samsung browsers never throttle it
+    const audio = new Audio(audioUrl || FALLBACK_DATA_WAV);
     audio.loop = true;
     audio.preload = 'auto';
     audio.volume = 0.18;
     audio.setAttribute('playsinline', '');
     audio.setAttribute('webkit-playsinline', '');
-    audio.style.display = 'none';
-    document.body.appendChild(audio);
     silentAudioRef.current = audio;
 
+    // Only use valid user-activation events (click, touchend, keydown) — NOT pointerdown/touchstart
     const unlockAndSyncAudio = () => {
-      if (!isSessionActive(stateRef.current) && unlockedRef.current) return;
+      if (unlockedRef.current && !silentAudioRef.current?.paused) return;
       ensureKeepAlivePlaying();
     };
 
     const handleVisibilityChange = () => {
       if (!unlockedRef.current || !isSessionActive(stateRef.current)) return;
-      // Keep session alive both when backgrounding ('hidden') and returning ('visible')
       ensureKeepAlivePlaying();
     };
 
-    window.addEventListener('pointerdown', unlockAndSyncAudio, { passive: true });
-    window.addEventListener('touchstart', unlockAndSyncAudio, { passive: true });
     window.addEventListener('click', unlockAndSyncAudio, { passive: true });
+    window.addEventListener('touchend', unlockAndSyncAudio, { passive: true });
     window.addEventListener('keydown', unlockAndSyncAudio, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
@@ -267,30 +267,6 @@ export function useMediaSession(
         // Unsupported action on this browser
       }
     };
-
-    safeSetHandler('play', () => {
-      sendCommandRef.current('play');
-      ensureKeepAlivePlaying();
-      try {
-        navigator.mediaSession.playbackState = 'playing';
-      } catch {}
-    });
-
-    safeSetHandler('pause', () => {
-      sendCommandRef.current('pause');
-      // Keep the silent audio running so mobile OSes do not drop the notification
-      // or suspend the tab while paused in the background.
-      try {
-        navigator.mediaSession.playbackState = 'paused';
-      } catch {}
-    });
-
-    safeSetHandler('stop', () => {
-      sendCommandRef.current('pause');
-      try {
-        navigator.mediaSession.playbackState = 'paused';
-      } catch {}
-    });
 
     const updatePositionOptimistic = (targetSeconds: number) => {
       const duration = Number(stateRef.current.duration);
@@ -313,6 +289,28 @@ export function useMediaSession(
       } catch {}
     };
 
+    safeSetHandler('play', () => {
+      sendCommandRef.current('play');
+      ensureKeepAlivePlaying();
+      try {
+        navigator.mediaSession.playbackState = 'playing';
+      } catch {}
+    });
+
+    safeSetHandler('pause', () => {
+      sendCommandRef.current('pause');
+      try {
+        navigator.mediaSession.playbackState = 'paused';
+      } catch {}
+    });
+
+    safeSetHandler('stop', () => {
+      sendCommandRef.current('pause');
+      try {
+        navigator.mediaSession.playbackState = 'paused';
+      } catch {}
+    });
+
     safeSetHandler('seekto', (details) => {
       if (details.seekTime !== undefined && details.seekTime !== null) {
         const target = Math.max(0, Math.round(details.seekTime));
@@ -322,24 +320,16 @@ export function useMediaSession(
     });
 
     return () => {
-      window.removeEventListener('pointerdown', unlockAndSyncAudio);
-      window.removeEventListener('touchstart', unlockAndSyncAudio);
       window.removeEventListener('click', unlockAndSyncAudio);
+      window.removeEventListener('touchend', unlockAndSyncAudio);
       window.removeEventListener('keydown', unlockAndSyncAudio);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
 
-      const actions: MediaSessionAction[] = [
-        'play',
-        'pause',
-        'stop',
-        'seekto',
-      ];
+      const actions: MediaSessionAction[] = ['play', 'pause', 'stop', 'seekto'];
       actions.forEach((a) => safeSetHandler(a, null));
 
       if (silentAudioRef.current) {
         silentAudioRef.current.pause();
-        silentAudioRef.current.srcObject = null;
-        silentAudioRef.current.remove();
         silentAudioRef.current = null;
       }
       if (audioBlobUrlRef.current) {
@@ -357,6 +347,7 @@ export function useMediaSession(
         audioCtxRef.current.close().catch(() => {});
         audioCtxRef.current = null;
       }
+      unlockedRef.current = false;
     };
   }, [enabled]);
 
@@ -486,9 +477,6 @@ export function useMediaSession(
         ensureKeepAlivePlaying();
       } else {
         navigator.mediaSession.playbackState = 'paused';
-        // Keep the keep-alive audio running while a video session is active so the
-        // notification and WebSocket stay alive when the phone screen locks or the
-        // browser is backgrounded.
         if (unlockedRef.current && isSessionActive(state)) {
           ensureKeepAlivePlaying();
         }
@@ -527,4 +515,6 @@ export function useMediaSession(
       });
     } catch {}
   }, [enabled, state.position, state.duration, state.playbackRate]);
+
+  return { status };
 }

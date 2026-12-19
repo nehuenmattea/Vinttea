@@ -37,7 +37,12 @@ export function App() {
   const explosionTimerRef = useRef<number | null>(null);
 
   // Hook for lockscreen & phone notification media controls (play/pause, seek, next, prev)
-  useMediaSession(state, sendCommand, mediaControlsEnabled, mediaSecondaryMode);
+  const { status: mediaSessionStatus } = useMediaSession(
+    state,
+    sendCommand,
+    mediaControlsEnabled,
+    mediaSecondaryMode
+  );
 
   const updateMediaControlsEnabled = (enabled: boolean) => {
     setMediaControlsEnabled(enabled);
@@ -231,6 +236,7 @@ export function App() {
         onMediaControlsEnabledChange={updateMediaControlsEnabled}
         mediaSecondaryMode={mediaSecondaryMode}
         onMediaSecondaryModeChange={updateMediaSecondaryMode}
+        mediaSessionStatus={mediaSessionStatus}
         onUpdateSettings={updateBatterySettings}
         pcBattery={state.battery}
         phoneBattery={phoneBattery}

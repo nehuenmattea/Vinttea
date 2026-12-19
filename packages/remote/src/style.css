@@ -172,141 +172,93 @@ body {
   inset: 0;
   border-radius: inherit;
   background:
-    radial-gradient(ellipse at 50% 100%, rgba(254, 240, 138, 0.42) 0%, rgba(251, 191, 36, 0.22) 40%, transparent 74%),
-    radial-gradient(ellipse at 18% 92%, rgba(253, 224, 71, 0.28) 0%, transparent 52%),
-    radial-gradient(ellipse at 82% 92%, rgba(253, 224, 71, 0.28) 0%, transparent 52%);
-  filter: blur(4px);
-  animation: ssj-glow-flicker 0.38s ease-in-out infinite alternate;
+    radial-gradient(ellipse at 50% 100%, rgba(251, 191, 36, 0.32) 0%, rgba(245, 158, 11, 0.14) 45%, transparent 75%),
+    radial-gradient(ellipse at 15% 85%, rgba(253, 224, 71, 0.22) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 85%, rgba(253, 224, 71, 0.22) 0%, transparent 55%);
+  filter: blur(5px);
+  animation: ssj-glow-flicker 0.85s ease-in-out infinite alternate;
 }
 
-/* Jagged Super Saiyan Ki spikes instead of soft rounded flames */
 .ssj-flame-tongue {
   position: absolute;
-  bottom: -10px;
-  clip-path: polygon(
-    50% 0%,
-    63% 34%,
-    79% 16%,
-    72% 52%,
-    95% 42%,
-    84% 100%,
-    16% 100%,
-    5% 42%,
-    28% 52%,
-    21% 16%,
-    37% 34%
-  );
+  bottom: -14px;
+  border-radius: 50% 50% 35% 35%;
   background: linear-gradient(
     to top,
     rgba(234, 88, 12, 0.55) 0%,
-    rgba(251, 191, 36, 0.72) 42%,
-    rgba(254, 249, 195, 0.85) 78%,
-    rgba(255, 255, 255, 0.9) 96%,
+    rgba(251, 191, 36, 0.45) 45%,
+    rgba(254, 240, 138, 0.28) 78%,
     transparent 100%
   );
-  filter: blur(1.4px) drop-shadow(0 0 8px rgba(253, 224, 71, 0.75));
+  filter: blur(7px);
   transform-origin: 50% 100%;
   mix-blend-mode: screen;
 }
 
 .ssj-flame-tongue.t1 {
-  left: 4%;
-  width: 26%;
-  height: 82%;
-  animation: ssj-flame-rise 0.56s ease-in-out infinite;
+  left: 6%;
+  width: 24%;
+  height: 75%;
+  animation: ssj-flame-rise 1.05s ease-in-out infinite;
 }
 
 .ssj-flame-tongue.t2 {
-  left: 22%;
-  width: 24%;
-  height: 98%;
-  animation: ssj-flame-rise 0.44s ease-in-out 0.1s infinite;
+  left: 26%;
+  width: 22%;
+  height: 92%;
+  animation: ssj-flame-rise 0.85s ease-in-out 0.18s infinite;
 }
 
 .ssj-flame-tongue.t3 {
-  left: 38%;
-  width: 28%;
-  height: 108%;
-  animation: ssj-flame-rise 0.5s ease-in-out 0.22s infinite;
+  left: 44%;
+  width: 24%;
+  height: 98%;
+  animation: ssj-flame-rise 0.95s ease-in-out 0.35s infinite;
 }
 
 .ssj-flame-tongue.t4 {
-  left: 58%;
-  width: 24%;
-  height: 94%;
-  animation: ssj-flame-rise 0.46s ease-in-out 0.08s infinite;
+  left: 64%;
+  width: 22%;
+  height: 86%;
+  animation: ssj-flame-rise 0.9s ease-in-out 0.12s infinite;
 }
 
 .ssj-flame-tongue.t5 {
-  left: 74%;
-  width: 24%;
-  height: 80%;
-  animation: ssj-flame-rise 0.6s ease-in-out 0.28s infinite;
-}
-
-/* SSJ2 electric bio-lightning arcs */
-.ssj-ki-arc {
-  position: absolute;
-  width: 18px;
-  height: 46px;
-  clip-path: polygon(
-    62% 0%,
-    100% 0%,
-    52% 44%,
-    84% 44%,
-    18% 100%,
-    44% 56%,
-    12% 56%
-  );
-  background: linear-gradient(180deg, #ffffff 0%, #93c5fd 45%, #fde047 100%);
-  filter: drop-shadow(0 0 6px #60a5fa) drop-shadow(0 0 10px #fde047);
-  opacity: 0;
-  mix-blend-mode: screen;
-}
-
-.ssj-ki-arc.a1 {
-  left: 14%;
-  bottom: 18%;
-  transform: rotate(-14deg);
-  animation: ssj-arc-flash 2.1s steps(1, end) 0.2s infinite;
-}
-
-.ssj-ki-arc.a2 {
-  right: 14%;
-  bottom: 22%;
-  transform: rotate(18deg) scaleX(-1);
-  animation: ssj-arc-flash 2.6s steps(1, end) 1.15s infinite;
+  left: 78%;
+  width: 20%;
+  height: 72%;
+  animation: ssj-flame-rise 1.1s ease-in-out 0.45s infinite;
 }
 
 .ssj-ki-spark {
   position: absolute;
-  bottom: 8%;
-  width: 3px;
-  height: 12px;
-  border-radius: 999px;
-  background: linear-gradient(to top, #f59e0b, #fef9c3, #ffffff);
+  bottom: 10%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fef9c3;
   box-shadow: 0 0 8px #fde047, 0 0 14px #f59e0b;
   opacity: 0;
 }
 
 .ssj-ki-spark.s1 {
   left: 14%;
-  animation: ssj-spark-up 0.78s ease-out infinite;
+  animation: ssj-spark-up 1.25s ease-out infinite;
 }
 
 .ssj-ki-spark.s2 {
   left: 38%;
-  animation: ssj-spark-up 0.68s ease-out 0.18s infinite;
+  animation: ssj-spark-up 1.05s ease-out 0.3s infinite;
 }
 
 .ssj-ki-spark.s3 {
   left: 66%;
-  animation: ssj-spark-up 0.85s ease-out 0.36s infinite;
+  animation: ssj-spark-up 1.35s ease-out 0.6s infinite;
 }
 
 .ssj-ki-spark.s4 {
   left: 86%;
-  animation: ssj-spark-up 0.74s ease-out 0.12s infinite;
+  animation: ssj-spark-up 1.15s ease-out 0.2s infinite;
 }
 
 @keyframes ssj-card-breathe {
@@ -334,43 +286,35 @@ body {
 }
 
 @keyframes ssj-glow-flicker {
-  0% { opacity: 0.72; transform: scaleY(0.95); }
-  100% { opacity: 1; transform: scaleY(1.06); }
+  0% { opacity: 0.72; transform: scaleY(0.96); }
+  100% { opacity: 1; transform: scaleY(1.04); }
 }
 
 @keyframes ssj-flame-rise {
   0% {
-    transform: translateY(10px) scaleX(0.9) scaleY(0.82) skewX(-2deg);
-    opacity: 0.58;
+    transform: translateY(8px) scaleX(0.92) scaleY(0.86);
+    opacity: 0.55;
   }
-  45% {
-    transform: translateY(-14px) scaleX(1.08) scaleY(1.12) skewX(2deg);
-    opacity: 0.95;
+  50% {
+    transform: translateY(-10px) scaleX(1.08) scaleY(1.08);
+    opacity: 0.9;
   }
   100% {
-    transform: translateY(6px) scaleX(0.93) scaleY(0.86) skewX(-1deg);
-    opacity: 0.62;
+    transform: translateY(4px) scaleX(0.94) scaleY(0.9);
+    opacity: 0.6;
   }
-}
-
-@keyframes ssj-arc-flash {
-  0%, 100% { opacity: 0; }
-  8% { opacity: 0.95; }
-  12% { opacity: 0; }
-  16% { opacity: 0.75; }
-  20% { opacity: 0; }
 }
 
 @keyframes ssj-spark-up {
   0% {
-    transform: translateY(0) scaleY(0.7);
+    transform: translateY(0) scale(0.7);
     opacity: 0;
   }
   20% {
     opacity: 1;
   }
   100% {
-    transform: translateY(-105px) scaleY(1.3);
+    transform: translateY(-95px) scale(0.2);
     opacity: 0;
   }
 }
@@ -698,7 +642,6 @@ body {
   .ssj-skip-active,
   .ssj-flame-glow,
   .ssj-flame-tongue,
-  .ssj-ki-arc,
   .ssj-ki-spark,
   .anime-explosion-overlay,
   .ki-screen-flash,

@@ -76,8 +76,6 @@ export function PlaybackControls({
           <span className="ssj-ki-spark s2" />
           <span className="ssj-ki-spark s3" />
           <span className="ssj-ki-spark s4" />
-          <span className="ssj-ki-arc a1" />
-          <span className="ssj-ki-arc a2" />
         </div>
       )}
 
