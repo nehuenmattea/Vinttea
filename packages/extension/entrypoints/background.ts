@@ -321,7 +321,20 @@ export default defineBackground(() => {
         return;
       }
       if (cmd.action === 'togglePcCursor') {
-        pcCursorHidden = cmd.value === 1;
+        pcCursorHidden = cmd.value !== undefined ? cmd.value === 1 : !pcCursorHidden;
+        if (lastKnownPlayerState) {
+          lastKnownPlayerState = { ...lastKnownPlayerState, pcCursorHidden };
+          sendToServer({ type: 'state', state: lastKnownPlayerState });
+        }
+        getTargetTab().then((tab) => {
+          if (!tab?.id) return;
+          const payload = { type: 'vinttea_command', action: 'togglePcCursor', value: pcCursorHidden ? 1 : 0 };
+          chrome.tabs.sendMessage(tab.id, payload, { frameId: 0 }).catch(() => {});
+          if (lastActiveMediaFrameId !== null && lastActiveMediaFrameId > 0) {
+            chrome.tabs.sendMessage(tab.id, payload, { frameId: lastActiveMediaFrameId }).catch(() => {});
+          }
+        }).catch(() => {});
+        return;
       }
       forwardCommandToTab(cmd.action, cmd.value);
     }
@@ -362,8 +375,8 @@ export default defineBackground(() => {
           ).catch(() => {});
         }
       }
-      lastKnownPlayerState = state;
-      sendToServer({ type: 'state', state });
+      lastKnownPlayerState = { ...state, pcCursorHidden };
+      sendToServer({ type: 'state', state: lastKnownPlayerState });
       sendResponse({ received: true });
     }
   });

@@ -112,17 +112,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $cmd = $line.Trim()
     if (-not $cmd) { continue }
     try {
-        $volumeMatch = [regex]::Match($cmd, '^volume\\s+([0-9]+(?:\\.[0-9]+)?)$')
-        $deltaMatch = [regex]::Match($cmd, '^delta\\s+(-?[0-9]+(?:\\.[0-9]+)?)$')
-        if ($cmd -eq 'get') {
+        $parts = $cmd.Split([char[]]@(' ', [char]9), [System.StringSplitOptions]::RemoveEmptyEntries)
+        $op = if ($parts.Length -ge 1) { $parts[0] } else { '' }
+        if ($op -eq 'get') {
             [Console]::Out.WriteLine([VintteaAudio]::GetState())
-        } elseif ($volumeMatch.Success) {
-            $val = [float]::Parse($volumeMatch.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        } elseif ($op -eq 'volume' -and $parts.Length -ge 2) {
+            $val = [float]::Parse($parts[1], [System.Globalization.CultureInfo]::InvariantCulture)
             [Console]::Out.WriteLine([VintteaAudio]::SetVolume($val))
-        } elseif ($deltaMatch.Success) {
-            $val = [float]::Parse($deltaMatch.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+        } elseif ($op -eq 'delta' -and $parts.Length -ge 2) {
+            $val = [float]::Parse($parts[1], [System.Globalization.CultureInfo]::InvariantCulture)
             [Console]::Out.WriteLine([VintteaAudio]::AdjustVolume($val))
-        } elseif ($cmd -eq 'mute') {
+        } elseif ($op -eq 'mute') {
             [Console]::Out.WriteLine([VintteaAudio]::ToggleMute())
         } else {
             [Console]::Out.WriteLine("ERR:unknown")

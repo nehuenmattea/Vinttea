@@ -1,6 +1,6 @@
 import type { BatteryState } from '@vinttea/shared';
 import type { ServiceConfig, AnimeTheme } from '../types/theme';
-import { IconVisibility } from '../icons';
+import { IconCursor } from '../icons';
 
 interface HeaderProps {
   currentService: ServiceConfig;
@@ -133,23 +133,27 @@ export function Header({
           <button
             type="button"
             onClick={onTogglePcCursor}
-            title={pcCursorHidden ? 'Modo normal' : 'Modo discreto'}
-            aria-label={pcCursorHidden ? 'Modo normal' : 'Modo discreto'}
+            title={pcCursorHidden ? 'Mostrar cursor del mouse en la PC' : 'Ocultar cursor del mouse en la PC'}
+            aria-label={pcCursorHidden ? 'Mostrar mouse' : 'Ocultar mouse'}
             style={{
-              background: pcCursorHidden ? 'rgba(129, 140, 248, 0.16)' : 'var(--card)',
-              border: `1px solid ${pcCursorHidden ? 'rgba(129, 140, 248, 0.42)' : 'var(--card-border)'}`,
+              background: pcCursorHidden ? 'rgba(129, 140, 248, 0.2)' : 'var(--card)',
+              border: `1px solid ${pcCursorHidden ? 'rgba(129, 140, 248, 0.55)' : 'var(--card-border)'}`,
               borderRadius: 9999,
-              width: 30,
               height: 30,
-              display: 'flex',
+              padding: '0 10px',
+              display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 5,
               cursor: 'pointer',
-              color: pcCursorHidden ? '#a5b4fc' : 'var(--text-muted)',
-              padding: 0,
+              color: pcCursorHidden ? '#c7d2fe' : 'var(--text-muted)',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
             }}
           >
-            <IconVisibility size={17} hidden={pcCursorHidden} />
+            <IconCursor size={15} hidden={pcCursorHidden} />
+            <span>{pcCursorHidden ? 'Mouse oculto' : 'Ocultar mouse'}</span>
           </button>
         )}
 

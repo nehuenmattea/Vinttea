@@ -4,143 +4,152 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.0.0-green.svg)](https://nodejs.org/)
 [![WXT](https://img.shields.io/badge/Framework-WXT%20MV3-purple.svg)](https://wxt.dev/)
+[![Preact](https://img.shields.io/badge/PWA-Preact%20%2B%20Vite-673ab8.svg)](https://preactjs.com/)
 
-> Control remoto para plataformas de streaming en tu PC desde el celular vía WiFi local.
+> Control remoto de plataformas de streaming para PC desde el celular a través de la red WiFi local, con latencia inferior a 100 ms y sin depender de servidores externos.
 
-Olvídate de levantarte del sillón o la cama para pausar, adelantar o cambiar de episodio en la PC. **Vinttea** conecta tu teléfono móvil con tu navegador mediante WebSockets locales de ultra baja latencia (<100 ms).
+**Vinttea** convierte tu teléfono en un control remoto dedicado para el navegador de tu computadora. Nació para resolver una incomodidad cotidiana —controlar series, películas o música desde la cama o el sillón sin tocar el teclado ni el mouse— combinando una extensión de navegador Manifest V3, un servidor local en Node.js, una PWA móvil instalable y un lanzador nativo para Windows.
 
 ---
 
 ## 📑 Tabla de Contenidos
 
-- [Características](#-características)
+- [Características Principales](#-características-principales)
+- [Decisiones Técnicas Destacadas](#-decisiones-técnicas-destacadas)
 - [Arquitectura](#-arquitectura)
 - [Estructura del Monorepo](#-estructura-del-monorepo)
+- [Plataformas Soportadas](#-plataformas-soportadas)
 - [Requisitos Previos](#-requisitos-previos)
 - [Instalación y Puesta en Marcha](#-instalación-y-puesta-en-marcha)
 - [Guía de Pruebas](#-guía-de-pruebas)
 - [Solución de Problemas (FAQ)](#-solución-de-problemas-faq)
-- [Roadmap del Proyecto](#-roadmap-del-proyecto)
+- [Roadmap](#-roadmap)
 - [Licencia](#-licencia)
 
 ---
 
-## ✨ Características
+## ✨ Características Principales
 
-- ⏯️ **Controles esenciales:** Play/Pausa, saltos de ±10 segundos, volumen analógico, silenciar (Mute) y pantalla completa.
-- ⏭️ **Control de episodios:** Botones dedicados de Siguiente y Anterior episodio.
-- 📱 **PWA móvil optimizada para la noche:** Interfaz táctil oscura con botones amplios, feedback háptico (`vibration API`) y visualización del título y barra de progreso en tiempo real.
-- ⚡ **Baja latencia:** Comunicación directa por WebSockets en red local (sin servidores intermedios en la nube).
-- 📲 **Emparejamiento sin fricción:** Escaneo de código QR generado directamente en la terminal de la PC.
-- 🔌 **Arquitectura extensible de adaptadores:** Diseñado con una interfaz `SiteAdapter` desacoplada para dar soporte a YouTube, Crunchyroll, Netflix, Prime Video y cualquier reproductor web HTML5.
+- **Control de reproducción en tiempo real:** Play/Pausa, saltos de ±10 segundos, barra de progreso sincronizada, cambio de episodio (Anterior/Siguiente), botón inteligente de *Omitir intro/resumen* y pantalla completa.
+- **Control del sistema desde el celular:** Ajuste de volumen del reproductor, volumen maestro de Windows (con *mute* y pasos rápidos), ocultamiento del cursor en la PC y apagado remoto con temporizador de seguridad.
+- **PWA instalable y controles en pantalla de bloqueo:** La interfaz móvil puede instalarse en la pantalla de inicio (`manifest.webmanifest` + íconos PNG) y permite controlar la reproducción desde las notificaciones o la pantalla de bloqueo del teléfono.
+- **Notificaciones personalizables:** Selector integrado para elegir si los botones secundarios de la notificación muestran *Episodios*, *±10 segundos* o *Ambos*.
+- **Alertas de batería (PC y celular):** Monitoreo configurable con umbrales personalizados para evitar que la laptop se apague en mitad de una reproducción.
+- **Emparejamiento instantáneo:** Escaneo de código QR generado en la interfaz de escritorio o en la terminal, conectado directamente por IP local.
+- **Interfaz adaptativa y detalles visuales:** Tema oscuro pensado para uso nocturno, respuesta háptica (`Vibration API`) y temas dinámicos según la plataforma o serie en reproducción (incluidos *easter eggs* visuales como el aura Super Saiyajin).
+
+---
+
+## 🧠 Decisiones Técnicas Destacadas
+
+- **Comunicación local de baja latencia:** Toda la mensajería viaja por WebSockets dentro de la red LAN mediante un protocolo tipado en `@vinttea/shared`, evitando demoras o dependencias de la nube. Si el socket entra en reposo mientras el teléfono está bloqueado, los comandos se encolan y se despachan automáticamente al reconectar.
+- **Patrón Adaptador extensible (`SiteAdapter`):** Cada servicio de streaming encapsula sus selectores y particularidades (DOM, controles de salto, detección de carátula y episodios) detrás de una interfaz común, con un adaptador genérico HTML5 como respaldo.
+- **Persistencia en segundo plano para móviles (`MediaSession API`):** Los navegadores móviles suspenden las pestañas en segundo plano cuando no detectan audio activo. Para garantizar controles confiables desde la pantalla de bloqueo en distintos dispositivos, el remoto implementa un motor *keep-alive* escalonado (audio PCM sub-audible de 20 Hz, respaldo en *data URI* y fallback con *Web Audio API*) junto con actualizaciones optimistas de la barra de progreso (`setPositionState`) al realizar *seek*.
+- **Resiliencia en Manifest V3:** El *Service Worker* de la extensión mantiene la conexión viva mediante *heartbeat* (`ping/pong`) y reconexión automática frente a reinicios del servidor o suspensiones del navegador.
 
 ---
 
 ## 🏛️ Arquitectura
 
-```
-Celular (PWA en Preact) ─── WebSocket ───► Servidor Local (Fastify + ws)
-                                                      │
-                                                  WebSocket
-                                                      │
-                                                      ▼
-                                       Extensión PC (Service Worker MV3)
-                                                      │
-                                                Content Script
-                                                      │
-                                        Adaptador (YouTube / Genérico)
-                                                      │
-                                             Elemento <video> DOM
+```text
+Celular (PWA Preact + MediaSession) ◄── WebSocket (LAN) ──► Servidor Local (Fastify + ws)
+                                                                      │   ▲
+                                                      WebSocket / IPC │   │ Volumen / Apagado PC
+                                                                      ▼   ▼
+                                                       Extensión PC (WXT Manifest V3)
+                                                                      │
+                                                               Content Script
+                                                                      │
+                                                     SiteAdapter (YT / CR / NF / PV / MP / HTML5)
+                                                                      │
+                                                             Elemento <video> DOM
 ```
 
 ---
 
 ## 📁 Estructura del Monorepo
 
-El proyecto está configurado con `pnpm workspaces`:
+El proyecto está organizado con `pnpm workspaces`:
 
-| Paquete | Descripción | Tecnologías |
+| Paquete | Responsabilidad | Tecnologías |
 |---|---|---|
-| [`@vinttea/shared`](packages/shared) | Contratos de mensajes, esquemas TypeScript, interfaz `SiteAdapter` y constantes | TypeScript |
-| [`@vinttea/server`](packages/server) | Servidor HTTP y WebSocket local, mDNS/IP discovery, QR en terminal y hosting PWA | Fastify, `@fastify/websocket`, `ws` |
-| [`@vinttea/extension`](packages/extension) | Extensión Manifest V3 con Service Worker keepalive y Content Scripts | WXT, Vite, Web Extensions API |
-| [`@vinttea/remote`](packages/remote) | PWA móvil responsive con tema nocturno y controles táctiles | Preact, Vite |
+| [`@vinttea/shared`](packages/shared) | Contratos de mensajes WebSocket, tipos de estado, interfaz `SiteAdapter` y constantes | TypeScript |
+| [`@vinttea/server`](packages/server) | Servidor HTTP/WebSocket local, detección de IP, hosting de la PWA, laboratorio `/test`, control de volumen de Windows y apagado remoto | Node.js, Fastify, `@fastify/websocket`, `ws` |
+| [`@vinttea/extension`](packages/extension) | Extensión Manifest V3 con *Service Worker* persistente y *Content Scripts* por plataforma | WXT, Vite, Web Extensions API |
+| [`@vinttea/remote`](packages/remote) | PWA móvil instalable, controles táctiles, `useMediaSession` multicapa y alertas de batería | Preact, Vite, Web Audio API |
+| [`@vinttea/launcher`](packages/launcher) | Lanzador de escritorio para Windows con bandeja del sistema, QR interactivo, accesos rápidos y actualizador desde GitHub Releases | Windows / PowerShell / .NET |
+
+---
+
+## 📺 Plataformas Soportadas
+
+- **YouTube** y **YouTube Music**
+- **Crunchyroll**
+- **Netflix**
+- **Prime Video**
+- **Mercado Play**
+- **Cualquier reproductor web HTML5** (mediante el adaptador genérico)
 
 ---
 
 ## 📋 Requisitos Previos
 
-- [Node.js](https://nodejs.org/) v22.0.0 o superior
-- [pnpm](https://pnpm.io/) v10+ instalado globalmente:
+- [Node.js](https://nodejs.org/) **v22.0.0** o superior
+- [pnpm](https://pnpm.io/) **v10+** instalado globalmente:
   ```powershell
   npm install -g pnpm
   ```
+
+*(Si utilizas el ejecutable `Vinttea.exe` en Windows, el propio lanzador verifica e instala estos requisitos de forma guiada.)*
 
 ---
 
 ## 🚀 Instalación y Puesta en Marcha
 
-### 1. Clonar e Instalar Dependencias
+### 1. Clonar e instalar dependencias
 
 ```powershell
-# En la raíz del proyecto
 pnpm install
 ```
 
-### 2. Compilar el Monorepo
+### 2. Compilar el monorepo
 
 ```powershell
 pnpm build
 ```
 
-Este comando compilará `@vinttea/shared`, la extensión en `packages/extension/.output/chrome-mv3`, la PWA móvil en `packages/remote/dist` y el servidor en `packages/server/dist`.
+Este comando compila `@vinttea/shared`, la extensión en `packages/extension/.output/chrome-mv3`, la PWA móvil en `packages/remote/dist` y el servidor en `packages/server/dist`.
 
-### 3. Cargar la Extensión en Chrome o Edge
+### 3. Cargar la extensión en Chrome o Edge
 
-1. En tu navegador, ingresa a:
-   - En Google Chrome: `chrome://extensions`
-   - En Microsoft Edge: `edge://extensions`
-2. Activa el interruptor **"Modo de desarrollador"** (arriba a la derecha).
-3. Haz clic en **"Cargar descomprimida"** (*Load unpacked*).
+1. Abre `chrome://extensions` (Chrome) o `edge://extensions` (Edge).
+2. Activa el interruptor **Modo de desarrollador**.
+3. Haz clic en **Cargar descomprimida** (*Load unpacked*).
 4. Selecciona la carpeta:
-   ```
+   ```text
    packages/extension/.output/chrome-mv3
    ```
-5. La extensión quedará lista y se conectará automáticamente al servidor local en segundo plano.
 
-### 4. Iniciar Vinttea (¡Interfaz de Escritorio y sin comandos!)
+### 4. Iniciar Vinttea
 
-Para usuarios comunes y corrientes, simplemente haz **doble clic en el ejecutable:**
-```
-Vinttea.exe
-```
-*(Para desarrollo, ejecuta `pnpm dev` desde la carpeta del proyecto.)*
-
-El panel de escritorio **Vinttea.exe**:
-- **Diagnostica e instala requisitos:** Si no tienes Node.js o pnpm, ofrece instalarlos con 1 clic de forma automática.
-- **Crea el acceso directo:** Botón para crear el acceso directo en el Escritorio con el icono oficial de la app.
-- **Controla el servidor:** Inicia o detiene el servidor con un clic, manteniéndolo en segundo plano sin ventanas molestas.
-- **Minimiza a la bandeja del sistema:** Queda accesible junto al reloj de Windows con menú contextual.
-- **Código QR interactivo:** Muestra el código QR y la IP en pantalla para escanear con la cámara del celular.
-- **Actualizaciones desde GitHub:** Detecta nuevas releases publicadas en GitHub y permite descargarlas y aplicarlas automáticamente reemplazando los archivos necesarios.
+- **Uso cotidiano (Windows):** abre `Vinttea.exe`. Desde el panel puedes iniciar/detener el servidor, minimizarlo a la bandeja del sistema, escanear el QR, crear un acceso directo y buscar actualizaciones en GitHub Releases.
+- **Modo desarrollo:**
+  ```powershell
+  pnpm dev
+  ```
 
 ---
 
 ## 🎮 Guía de Pruebas
 
-### Prueba 1: Laboratorio de Video Integrado
-1. Con el servidor corriendo, abre en la PC: [`http://localhost:9876/test`](http://localhost:9876/test).
-2. Verás un reproductor de video HTML5 junto a una consola de eventos en vivo.
-3. Abre el control remoto en tu celular (escaneando el QR o abriendo la URL en otra pestaña).
-4. Toca **Play**, **Pausa**, **+10s**, **-10s** o mueve el control de volumen. Verás el video responder de inmediato y reflejar su posición en tu pantalla.
+### 1. Laboratorio de Video Integrado
+1. Con el servidor activo, abre [`http://localhost:9876/test`](http://localhost:9876/test) en la PC.
+2. Abre la PWA en tu celular escaneando el código QR.
+3. Prueba **Play**, **Pausa**, **±10s**, volumen y bloqueo de pantalla para verificar la sincronización en tiempo real.
 
-### Prueba 2: YouTube
-1. Abre cualquier video en [YouTube](https://www.youtube.com).
-2. Abre la PWA en tu celular. El estado pasará a `"PC Conectada"` y mostrará el título del video.
-3. Puedes pausar, reanudar o adelantar la reproducción desde tu teléfono.
+### 2. Prueba Automatizada (E2E)
+Ejecuta la suite de verificación de protocolo de punta a punta:
 
-### Prueba Automatizada de Protocolo (E2E)
-Ejecuta la suite de verificación de punta a punta:
 ```powershell
 pnpm test
 ```
@@ -149,27 +158,29 @@ pnpm test
 
 ## 🛠️ Solución de Problemas (FAQ)
 
-### El celular no conecta al servidor
-- **Misma red:** Asegúrate de que el celular y la PC estén conectados a la **misma red WiFi**.
-- **Firewall de Windows:** Si Windows pregunta al iniciar si deseas permitir conexiones para Node.js, selecciona **Permitir acceso en redes privadas**.
-- **Aislamiento de clientes (AP Isolation):** Algunos routers de residencias, hoteles o empresas bloquean la comunicación directa entre dispositivos de la misma red. Si este es el caso, puedes compartir zona WiFi (Hotspot) desde el celular hacia la PC.
+### El celular no logra conectarse al servidor
+- **Misma red WiFi:** verifica que ambos dispositivos estén en la misma red local.
+- **Firewall de Windows:** habilita el acceso para Node.js en redes privadas si Windows solicita confirmación.
+- **Aislamiento de clientes (AP Isolation):** algunas redes públicas o routers restringen la comunicación entre dispositivos; en ese caso, puedes compartir zona WiFi (*Hotspot*) desde el celular hacia la PC.
 
-### El Service Worker de la extensión se desconecta
-- La extensión implementa un mecanismo de *keepalive* con `ping/pong` cada 20 segundos y reintento con reconexión automática si el servidor se reinicia. Puedes verificar el estado en la consola de la extensión en `chrome://extensions`.
+### Los controles de pantalla de bloqueo no aparecen en el celular
+- Toca cualquier parte de la interfaz de la PWA al menos una vez para habilitar la reproducción de audio en el navegador (política estándar de *autoplay* móvil).
+- Verifica en **Ajustes** (ícono de engranaje en el remoto) que la opción **Controles multimedia del celular** esté activada.
+- Para mejor estabilidad en segundo plano, instala la PWA en la pantalla de inicio desde el menú de tu navegador.
 
 ---
 
-## 🗺️ Roadmap del Proyecto
+## 🗺️ Roadmap
 
-- [x] **Fase 0 (Preparación):** Monorepo con `pnpm`, TypeScript, esquemas de mensajes en `shared`.
-- [x] **Fase 1 (PoC Funcional):** Servidor Fastify + WS, extensión WXT MV3 con reconexión, adaptadores (Genérico y YouTube), PWA Preact y página de prueba.
-- [x] **Fase 2 (Adaptadores por Plataforma):** Soporte para Crunchyroll (sagas, omitir intro/resumen sin titileo, pantalla completa F11), Netflix y YouTube.
-- [x] **Fase 3 (Control de Hardware y Apagado):** Apagar o suspender la PC directamente desde el control remoto del celular.
-- [x] **Fase 4 (Aplicación de Escritorio e Instalador):** Panel de control nativo `Vinttea.exe` con diagnóstico de dependencias, acceso directo en el escritorio, bandeja del sistema y actualizador desde GitHub Releases.
-- [ ] **Fase 5 (PWA Avanzada):** Gestos táctiles avanzados, control con botones físicos de volumen del celular.
+- [x] **Fase 0 — Base:** Monorepo con `pnpm`, TypeScript y contratos compartidos en `@vinttea/shared`.
+- [x] **Fase 1 — Núcleo en tiempo real:** Servidor Fastify + WebSockets, extensión WXT MV3 con reconexión y PWA en Preact.
+- [x] **Fase 2 — Adaptadores por plataforma:** Soporte dedicado para YouTube, YouTube Music, Crunchyroll, Netflix, Prime Video, Mercado Play y HTML5 genérico.
+- [x] **Fase 3 — Control de sistema y energía:** Volumen maestro de Windows, ocultamiento de cursor, apagado remoto y alertas de batería.
+- [x] **Fase 4 — Lanzador Windows:** Aplicación nativa `Vinttea.exe` con bandeja del sistema, QR interactivo y actualizador automático.
+- [x] **Fase 5 — PWA móvil y MediaSession:** PWA instalable, motor *keep-alive* multicapa para segundo plano, selector de botones en notificación y *seek* optimista.
 
 ---
 
 ## 📄 Licencia
 
-Este proyecto está bajo la Licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
+Este proyecto está distribuido bajo la Licencia **MIT**. Consulta el archivo [LICENSE](LICENSE) para más información.

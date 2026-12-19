@@ -181,3 +181,12 @@ export function IconFastForward({ size = 18, color = 'currentColor' }: { size?: 
     </svg>
   );
 }
+
+export function IconCursor({ size = 17, color = 'currentColor', hidden = false }: { size?: number; color?: string; hidden?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 3l14 9-6.2 1.6L10 19.5 5 3z" />
+      {hidden && <path d="M3 21L21 3" stroke="#f87171" strokeWidth="2.2" />}
+    </svg>
+  );
+}

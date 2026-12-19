@@ -248,14 +248,20 @@ function ensureFsStyle(): void {
 }
 
 export function isFullscreenActive(): boolean {
+  const displayModeFs =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: fullscreen)').matches;
+
   const crossOriginIframeFullscreen =
     window !== window.top &&
-    window.innerWidth >= window.screen.width - 2 &&
-    window.innerHeight >= window.screen.height - 2;
+    (displayModeFs ||
+      (window.innerWidth >= window.screen.width - 20 &&
+        window.innerHeight >= window.screen.height - 20));
 
   return Boolean(
     document.fullscreenElement ||
       (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+      displayModeFs ||
       crossOriginIframeFullscreen ||
       document.querySelector(
         '.vinttea-video-fullscreen, .vinttea-player-fullscreen, #movie_player.ytp-fullscreen, #vilos .fullscreen, .watch-video--player-view.fullscreen'

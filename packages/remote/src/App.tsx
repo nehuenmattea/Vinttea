@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { useVintteaSocket } from './hooks/useVintteaSocket';
-import { useMediaSession } from './hooks/useMediaSession';
+import { useMediaSession, type MediaSecondaryActionMode } from './hooks/useMediaSession';
 import { useBatteryAlerts } from './hooks/useBatteryAlerts';
 import { SERVICE_CONFIGS, getAnimeTheme } from './types/theme';
 import { Header } from './components/Header';
@@ -26,16 +26,30 @@ export function App() {
       return true;
     }
   });
+  const [mediaSecondaryMode, setMediaSecondaryMode] = useState<MediaSecondaryActionMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('vinttea-media-secondary-mode');
+      if (saved === 'episodes' || saved === 'seek' || saved === 'both') return saved;
+    } catch {}
+    return 'both';
+  });
   const [showExplosion, setShowExplosion] = useState(false);
   const explosionTimerRef = useRef<number | null>(null);
 
   // Hook for lockscreen & phone notification media controls (play/pause, seek, next, prev)
-  useMediaSession(state, sendCommand, mediaControlsEnabled);
+  useMediaSession(state, sendCommand, mediaControlsEnabled, mediaSecondaryMode);
 
   const updateMediaControlsEnabled = (enabled: boolean) => {
     setMediaControlsEnabled(enabled);
     try {
       window.localStorage.setItem('vinttea-media-controls-enabled', String(enabled));
+    } catch {}
+  };
+
+  const updateMediaSecondaryMode = (mode: MediaSecondaryActionMode) => {
+    setMediaSecondaryMode(mode);
+    try {
+      window.localStorage.setItem('vinttea-media-secondary-mode', mode);
     } catch {}
   };
 
@@ -65,7 +79,7 @@ export function App() {
     if (explosionTimerRef.current !== null) {
       window.clearTimeout(explosionTimerRef.current);
     }
-    explosionTimerRef.current = window.setTimeout(() => setShowExplosion(false), 750);
+    explosionTimerRef.current = window.setTimeout(() => setShowExplosion(false), 1600);
   };
 
   const handleSkipIntro = () => {
@@ -173,6 +187,8 @@ export function App() {
         onToggleFullscreen={() => sendCommand('toggleFullscreen')}
         onSetVolume={(vol) => sendCommand('setVolume', vol)}
         onSetPcVolume={(vol) => sendCommand('setPcVolume', vol)}
+        onPcVolumeDelta={(delta) => sendCommand('pcVolumeDelta', delta)}
+        onTogglePcMute={() => sendCommand('togglePcMute')}
       />
 
       {/* PC Power Off Trigger */}
@@ -213,6 +229,8 @@ export function App() {
         settings={batterySettings}
         mediaControlsEnabled={mediaControlsEnabled}
         onMediaControlsEnabledChange={updateMediaControlsEnabled}
+        mediaSecondaryMode={mediaSecondaryMode}
+        onMediaSecondaryModeChange={updateMediaSecondaryMode}
         onUpdateSettings={updateBatterySettings}
         pcBattery={state.battery}
         phoneBattery={phoneBattery}

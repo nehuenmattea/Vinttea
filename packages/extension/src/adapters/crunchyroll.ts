@@ -56,27 +56,29 @@ export class CrunchyrollAdapter extends GenericAdapter implements SiteAdapter {
     }
   }
 
-  /** Uses Crunchyroll's own fullscreen control for the media player. */
+  /** Uses Crunchyroll's own fullscreen control or direct element fullscreen inside Vilos iframe. */
   override toggleFullscreen(forceState?: number): void {
     const video = document.querySelector<HTMLVideoElement>('video');
     const playerContainer =
       document.querySelector<HTMLElement>(
         '#vilos, #vilos-player, .velocity-player-package, #player0, [data-testid="player-wrapper"], [class*="video-player-wrapper" i], div[class*="player-wrapper"]'
-      ) || video?.parentElement;
+      ) ||
+      (window !== window.top ? document.documentElement : video?.parentElement);
 
     toggleReliableFullscreen(
       video,
       playerContainer,
       [
+        '[data-testid="vilos-fullscreen_button"]',
         'button[data-testid="fullscreen-button"]',
         'button[data-testid="fullscreen_button"]',
-        '[data-testid="vilos-fullscreen_button"]',
+        '[data-testid*="fullscreen" i]',
         'button[data-t="fullscreen-btn"]',
-        'button[title*="pantalla completa" i]',
-        'button[title*="fullscreen" i]',
-        'button[aria-label*="pantalla completa" i]',
-        'button[aria-label*="fullscreen" i]',
-        'button[aria-label*="full screen" i]',
+        '[aria-label*="pantalla completa" i]',
+        '[aria-label*="fullscreen" i]',
+        '[aria-label*="full screen" i]',
+        '[title*="pantalla completa" i]',
+        '[title*="fullscreen" i]',
       ],
       forceState
     );

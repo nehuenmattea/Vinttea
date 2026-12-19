@@ -1,5 +1,6 @@
 import type { BatteryState } from '@vinttea/shared';
 import type { BatterySettings } from '../hooks/useBatteryAlerts';
+import type { MediaSecondaryActionMode } from '../hooks/useMediaSession';
 
 interface BatterySettingsModalProps {
   isOpen: boolean;
@@ -7,6 +8,8 @@ interface BatterySettingsModalProps {
   settings: BatterySettings;
   mediaControlsEnabled: boolean;
   onMediaControlsEnabledChange: (enabled: boolean) => void;
+  mediaSecondaryMode: MediaSecondaryActionMode;
+  onMediaSecondaryModeChange: (mode: MediaSecondaryActionMode) => void;
   onUpdateSettings: (newSettings: Partial<BatterySettings>) => void;
   pcBattery?: BatteryState;
   phoneBattery?: { percent: number; charging: boolean } | null;
@@ -20,6 +23,8 @@ export function BatterySettingsModal({
   settings,
   mediaControlsEnabled,
   onMediaControlsEnabledChange,
+  mediaSecondaryMode,
+  onMediaSecondaryModeChange,
   onUpdateSettings,
   pcBattery,
   phoneBattery,
@@ -155,6 +160,56 @@ export function BatterySettingsModal({
               style={{ width: 18, height: 18, accentColor: '#6366f1', cursor: 'pointer', flexShrink: 0 }}
             />
           </label>
+
+          {mediaControlsEnabled && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '10px 12px',
+                background: '#171b29',
+                borderRadius: 12,
+                border: '1px solid #262c42',
+                fontSize: '0.78rem',
+              }}
+            >
+              <div style={{ fontWeight: 700, color: '#e5e7eb' }}>
+                Botones secundarios en notificación
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(
+                  [
+                    { id: 'both', label: 'Ambos' },
+                    { id: 'episodes', label: 'Episodios' },
+                    { id: 'seek', label: '±10 seg' },
+                  ] as const
+                ).map((opt) => {
+                  const active = mediaSecondaryMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onMediaSecondaryModeChange(opt.id)}
+                      style={{
+                        flex: 1,
+                        padding: '6px 8px',
+                        borderRadius: 8,
+                        border: active ? '1px solid #6366f1' : '1px solid #2a3148',
+                        background: active ? 'rgba(99, 102, 241, 0.22)' : '#1d2232',
+                        color: active ? '#c7d2fe' : '#9ca3af',
+                        fontWeight: 700,
+                        fontSize: '0.74rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Master Enable */}
           <label
